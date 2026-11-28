@@ -71,7 +71,10 @@ function driftedRoutes(markdown: string): string[] {
         row.ticks === k.ticks &&
         row.lifetime === (k.ticks - 1) * k.tickSeconds &&
         row.reads === k.ticks &&
-        row.readsPerSecPer1000 === Number((1000 / k.tickSeconds).toFixed(1))
+        row.readsPerSecPer1000 ===
+          Number(
+            ((1000 * k.ticks) / ((k.ticks - 1) * k.tickSeconds)).toFixed(1),
+          )
       );
     })
     .map((row) => row.source);
@@ -111,8 +114,8 @@ describe('SSE fan-out capacity model', () => {
 
   it('detects a changed tick and a bad cited path (positive controls)', () => {
     const drifted = markdown.replace(
-      '| 15 | 8 | 105 | 8 | 66.7 |',
-      '| 10 | 8 | 70 | 8 | 100.0 |',
+      '| 15 | 8 | 105 | 8 | 76.2 |',
+      '| 10 | 8 | 70 | 8 | 114.3 |',
     );
     expect(drifted).not.toBe(markdown);
     expect(driftedRoutes(drifted)).toEqual([

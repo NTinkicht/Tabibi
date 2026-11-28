@@ -8,12 +8,12 @@ Both routes are change hints, not data pipes. The server re-reads the guest snap
 
 ## Per-stream figures
 
-| Route | Source | Tick (s) | Ticks per connection | Lifetime (s) | Snapshot reads per connection | Reads per second per 1000 streams |
+| Route | Source | Tick (s) | Ticks per connection | Lifetime (s) | Snapshot reads per connection | Reads per second per 1000 streams (incl. reconnect) |
 |---|---|---|---|---|---|---|
-| Exchange-origin status cookie | `src/app/api/guest/status/stream/route.ts` | 15 | 8 | 105 | 8 | 66.7 |
-| Booking-origin bearer | `src/app/api/public/bookings/live-queue-stream/route.ts` | 5 | 24 | 115 | 24 | 200.0 |
+| Exchange-origin status cookie | `src/app/api/guest/status/stream/route.ts` | 15 | 8 | 105 | 8 | 76.2 |
+| Booking-origin bearer | `src/app/api/public/bookings/live-queue-stream/route.ts` | 5 | 24 | 115 | 24 | 208.7 |
 
-Definitions: the connect request performs one read (bootstrap), each later tick performs one more, so reads per connection equal the tick count. Lifetime is `(ticks - 1) x tick`. Reads per second per 1000 streams is `1000 / tick` in steady state. Terminal snapshots end a stream earlier, so these are upper bounds.
+Definitions: the connect request performs one read (bootstrap), each later tick performs one more, so reads per connection equal the tick count. Lifetime is `(ticks - 1) x tick`. Reads per second per 1000 streams is `1000 x reads / lifetime`: a continuously maintained stream reconnects as soon as it closes, and each reconnect repeats the bootstrap read, so this is higher than `1000 / tick`. It assumes zero reconnect delay; any delay lowers it slightly (the booking client waits 1 s after a successful stream ends, giving 206.9). Terminal snapshots end a stream earlier, so these are upper bounds.
 
 ## Connect-rate limits
 
