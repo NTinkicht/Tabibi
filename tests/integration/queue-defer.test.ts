@@ -350,8 +350,10 @@ describe('queue defer service', () => {
         (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof defer>>> =>
           r.status === 'fulfilled',
       );
-      expect(ok.length).toBeGreaterThanOrEqual(1);
-      if (ok.length === 2) expect(ok[0]!.value).toEqual(ok[1]!.value);
+      // The idempotency advisory lock serialises same-key requests, so both must
+      // fulfil and replay the identical response (no unique-constraint failure).
+      expect(ok.length).toBe(2);
+      expect(ok[0]!.value).toEqual(ok[1]!.value);
       expect(await versionOf()).toBe(v + 1);
       expect(
         (
