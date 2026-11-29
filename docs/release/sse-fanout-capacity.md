@@ -17,7 +17,7 @@ Definitions: the connect request performs one read (bootstrap), each later tick 
 
 ## Connect-rate limits
 
-Both routes allow 3 connections per minute per authenticated credential and 6 per minute on a single shared bucket for unauthenticated or malformed callers (`CREDENTIAL_CONNECT_LIMIT`, `UNTRUSTED_INGRESS_LIMIT`). A well-behaved client therefore reconnects at most once per lifetime and cannot multiply its own fan-out by reconnecting in a loop. These limits bound admitted streams, not database load: each connect attempt, including one rejected with 429, first runs `consumeBucket()`, a `pool.query()` with a cleanup delete and an upsert on the same 10-connection pool. An anonymous flood therefore still costs one bucket query per request and can contend with staff traffic even though only 6 per minute are admitted. The shared unauthenticated bucket bounds admitted anonymous streams but also means an anonymous flood can reject other anonymous callers for the window (a known trade-off, not a patient-data risk).
+Both routes allow 3 connections per minute per authenticated credential and 6 per minute on a single shared bucket for unauthenticated or malformed callers (`CREDENTIAL_CONNECT_LIMIT`, `UNTRUSTED_INGRESS_LIMIT`). The routes count connection attempts but neither tracks nor replaces already-open streams, so these limits do not cap concurrent streams per credential. A credential used from several tabs or devices can hold 3 streams from one window and 3 more from the next while the first are still open (lifetimes are 105 s and 115 s against a 60 s window), so plan for up to roughly 6 to 9 overlapping streams per credential, not 1. A well-behaved single client still reconnects at most once per lifetime. These limits bound admitted streams, not database load: each connect attempt, including one rejected with 429, first runs `consumeBucket()`, a `pool.query()` with a cleanup delete and an upsert on the same 10-connection pool. An anonymous flood therefore still costs one bucket query per request and can contend with staff traffic even though only 6 per minute are admitted. The shared unauthenticated bucket bounds admitted anonymous streams but also means an anonymous flood can reject other anonymous callers for the window (a known trade-off, not a patient-data risk).
 
 ## Pool budget arithmetic
 
@@ -27,15 +27,16 @@ With `R` = mean snapshot read time in seconds and `T` = tick, one process can su
 
 - Snapshot read: define a p95 read-time budget `B` first; capacity above is only meaningful once `B` is measured.
 - Pool saturation: alert and fail the test if pool wait time exceeds the p95 budget for ordinary staff requests while streams are open.
-- Target concurrency: derive from the largest clinic's waiting-room size times the number of clinics per process, with the owner's launch estimate.
+- Target concurrency: include overlapping streams per credential (several tabs or devices), then derive from the largest clinic's waiting-room size times the number of clinics per process, with the owner's launch estimate.
 
 ## What a fan-out load test must measure
 
 1. Open N streams per route against synthetic data only, never patient data, for at least two full lifetimes.
 2. Record snapshot read p50/p95/p99, pool wait time, and `request completed` durations for staff routes at the same time (see `docs/release/monitoring-and-alerting.md`).
-3. Include rejected connection attempts (anonymous and over-limit, answered 429) at a flood rate and record the bucket-query cost on the pool.
-4. Confirm streams close at their documented lifetime and reconnect within the connect-rate limits.
-5. Repeat after a database restart to confirm clients recover without a thundering herd beyond the documented limits.
+3. Open several tabs or devices on one credential and record the overlapping streams it holds across rate-limit windows.
+4. Include rejected connection attempts (anonymous and over-limit, answered 429) at a flood rate and record the bucket-query cost on the pool.
+5. Confirm streams close at their documented lifetime and reconnect within the connect-rate limits.
+6. Repeat after a database restart to confirm clients recover without a thundering herd beyond the documented limits.
 
 ## Maintenance
 
