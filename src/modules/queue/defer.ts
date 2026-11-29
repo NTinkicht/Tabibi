@@ -11,6 +11,7 @@ import {
   planQueueDeferral,
   type QueueDeferRefusal,
 } from '@/modules/queue/defer-contract';
+import { NotificationOutboxRepository } from '@/modules/notification-outbox';
 import type { QueueEntryState } from '@/modules/queue/lifecycle-contract';
 import type { SessionStatus } from '@/modules/session';
 import { inTransaction } from '@/platform/database/transaction';
@@ -191,6 +192,23 @@ export class QueueDeferService {
       );
       if (plan.clearsPriority)
         await this.compactPriority(client, scope.clinicId, sessionId);
+      // A deferred patient must never receive an outstanding call instruction:
+      // withdraw undelivered patient_called intents in the same transaction.
+      await NotificationOutboxRepository.withdrawOutstandingInTransaction(
+        client,
+        {
+          clinicId: scope.clinicId,
+          queueEntryId: entryId,
+          logicalTargetKey: `queue-entry:${entryId}`,
+          eventKey: 'patient_called',
+          idempotencyKey: `queue-defer-withdraw:${createHash('sha256')
+            .update(
+              `${scope.clinicId}:${scope.actorUserId}:${rawInput.idempotencyKey}`,
+            )
+            .digest('hex')}`,
+          outcomeCode: 'deferred',
+        },
+      );
       await client.query(
         `UPDATE consultation_sessions
             SET queue_order_version=queue_order_version+1, updated_at=now()

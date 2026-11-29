@@ -207,6 +207,26 @@ describe('queue defer service', () => {
     expect((await row(b)).state).toBe('called');
   });
 
+  it('withdraws an undelivered patient_called intent when a called entry is deferred', async () => {
+    const a = await checkedIn('A');
+    await cmd(a, 'call');
+    const states = async () =>
+      (
+        await pool.query<{ state: string }>(
+          `SELECT state FROM notification_outbox
+            WHERE queue_entry_id=$1 AND event_key='patient_called'
+            ORDER BY intent_version`,
+          [a],
+        )
+      ).rows.map((r) => r.state);
+    // Positive control: the call left a deliverable intent behind.
+    expect((await states()).at(-1)).toBe('pending');
+    await defer(a);
+    const after = await states();
+    expect(after.at(-1)).toBe('suppressed');
+    expect(after).not.toContain('sent');
+  });
+
   it('does not preserve priority and compacts the remaining cohort', async () => {
     const a = await checkedIn('A');
     const b = await checkedIn('B');
