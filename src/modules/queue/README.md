@@ -63,5 +63,6 @@ Slice 2 adds `defer.ts` (`QueueDeferService.defer`) and migration 0064
 (`clinics.queue_defer_enabled`, default off). It locks the session then the entry,
 reads the eligibility tail under lock, applies the plan, compacts the priority
 cohort, bumps `queue_order_version` (the entry triggers move the ETA epoch), audits
-`queue_entry.defer` with the reason and stores an idempotent receipt. The route and UI
-are later slices.
+`queue_entry.defer` with the reason and stores an idempotent receipt. Slice 3 exposes it as
+`POST .../queue/[entryId]/defer` (body `{reason}`, `Idempotency-Key` header, reception
+and clinic admin only). The UI is a later slice.
