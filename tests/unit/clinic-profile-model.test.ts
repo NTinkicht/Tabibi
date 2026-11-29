@@ -114,3 +114,23 @@ describe('timezoneOptions', () => {
     expect(opts).toContain('Africa/Algiers');
   });
 });
+
+describe('updateClinicSchema queueDeferEnabled (TAB-P1-09)', () => {
+  it('accepts a boolean as the only setting', () => {
+    expect(
+      updateClinicSchema.safeParse({ queueDeferEnabled: true }).success,
+    ).toBe(true);
+    expect(
+      updateClinicSchema.safeParse({ queueDeferEnabled: false }).success,
+    ).toBe(true);
+  });
+  it('rejects non-boolean values and unknown keys', () => {
+    expect(
+      updateClinicSchema.safeParse({ queueDeferEnabled: 'yes' }).success,
+    ).toBe(false);
+    expect(
+      updateClinicSchema.safeParse({ queueDeferEnabled: true, extra: 1 })
+        .success,
+    ).toBe(false);
+  });
+});

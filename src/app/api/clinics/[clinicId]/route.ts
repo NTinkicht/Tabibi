@@ -24,6 +24,7 @@ function staffClinic(clinic: Clinic) {
     wilayaCode: clinic.wilayaCode,
     commune: clinic.commune,
     addressLine: clinic.addressLine,
+    queueDeferEnabled: clinic.queueDeferEnabled,
   };
 }
 

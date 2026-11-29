@@ -41,6 +41,8 @@ export interface Clinic {
   wilayaCode: string | null;
   commune: string | null;
   addressLine: string | null;
+  // TAB-P1-09: clinic policy enabling the receptionist defer action.
+  queueDeferEnabled: boolean;
 }
 
 export interface ClinicLocation {
@@ -137,10 +139,11 @@ interface ClinicRow {
   wilaya_code: string | null;
   commune: string | null;
   address_line: string | null;
+  queue_defer_enabled: boolean;
 }
 
 const CLINIC_COLUMNS = `id, tenant_key, name, timezone, default_locale, enabled_locales, status,
-  wilaya_code, commune, address_line`;
+  wilaya_code, commune, address_line, queue_defer_enabled`;
 
 interface PublicDiscoveryRow {
   clinic_id: string;
@@ -166,6 +169,7 @@ function clinicFromRow(row: ClinicRow): Clinic {
     wilayaCode: row.wilaya_code,
     commune: row.commune,
     addressLine: row.address_line,
+    queueDeferEnabled: row.queue_defer_enabled,
   };
 }
 
@@ -438,6 +442,7 @@ export class ClinicService {
       defaultLocale?: 'ar' | 'fr';
       enabledLocales?: Array<'ar' | 'fr'>;
       status?: 'active' | 'inactive';
+      queueDeferEnabled?: boolean;
     } & Partial<ClinicLocation>,
   ): Promise<Clinic> {
     // The location is replaced as a whole when any part of it is given
@@ -463,6 +468,7 @@ export class ClinicService {
            wilaya_code = CASE WHEN $7::boolean THEN $8 ELSE wilaya_code END,
            commune = CASE WHEN $7::boolean THEN $9 ELSE commune END,
            address_line = CASE WHEN $7::boolean THEN $10 ELSE address_line END,
+           queue_defer_enabled = COALESCE($11, queue_defer_enabled),
            updated_at = now()
          WHERE id = $1
          RETURNING ${CLINIC_COLUMNS}`,
@@ -477,6 +483,7 @@ export class ClinicService {
           update.wilayaCode ?? null,
           update.commune ?? null,
           update.addressLine ?? null,
+          update.queueDeferEnabled ?? null,
         ],
       );
       if (!result.rows[0]) throw new Error('Clinic not found');
