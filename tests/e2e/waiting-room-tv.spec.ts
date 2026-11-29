@@ -167,7 +167,8 @@ test.describe('waiting-room TV display', () => {
   }) => {
     const ctx = await seed(pool);
     await page.clock.install();
-    await page.goto(`/waiting-room/${ctx.clinicId}/${ctx.sessionId}`);
+    // Register the route BEFORE navigation so the first fetch cannot race the
+    // mock (a late route made this test flaky in CI).
     await page.route(
       `**/api/public/clinics/${ctx.clinicId}/sessions/${ctx.sessionId}/waiting-room`,
       (route) =>
@@ -182,6 +183,7 @@ test.describe('waiting-room TV display', () => {
           },
         }),
     );
+    await page.goto(`/waiting-room/${ctx.clinicId}/${ctx.sessionId}`);
     await page.clock.runFor(16_000);
     await expect(page.getByTestId('tv-lead')).toHaveText('Z-002');
     await expect(page.locator('.tv-other')).toHaveText(['Z-001']);
