@@ -167,9 +167,16 @@ export class PatientVisitRescheduleService {
 
       const duplicate = await client.query(
         `SELECT 1 FROM appointments
-          WHERE clinic_id = $1 AND session_id = $2 AND patient_id = $3
+          WHERE clinic_id = $1 AND session_id = $2
+            AND (patient_id = $3 OR ($5::uuid IS NOT NULL AND dependent_id = $5::uuid))
             AND id <> $4 FOR UPDATE`,
-        [row.clinic_id, targetId, row.patient_id, row.appointment_id],
+        [
+          row.clinic_id,
+          targetId,
+          row.patient_id,
+          row.appointment_id,
+          row.dependent_id,
+        ],
       );
       if (duplicate.rows[0]) throw new PatientVisitRescheduleTargetError();
 

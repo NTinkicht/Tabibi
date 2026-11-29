@@ -53,6 +53,7 @@ type Handler = (
 // Deliberate inventories: a new patient route, or a new method on an existing
 // one, must be classified here, which pulls it into the boundary matrix.
 const ACCOUNT_OWNED: Record<string, readonly Method[]> = {
+  bookings: ['POST'],
   dependents: ['GET', 'POST'],
   'dependents/[dependentId]': ['GET', 'PATCH'],
   'dependents/[dependentId]/archive': ['POST'],
@@ -188,8 +189,8 @@ describe('patient route inventory', () => {
           (a, b) => HTTP_METHODS.indexOf(a) - HTTP_METHODS.indexOf(b),
         );
     expect(discovered).toEqual(classified);
-    expect(all).toHaveLength(14);
-    expect(mutations).toHaveLength(8);
+    expect(all).toHaveLength(15);
+    expect(mutations).toHaveLength(9);
   });
 });
 
