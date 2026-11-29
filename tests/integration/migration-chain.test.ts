@@ -72,6 +72,7 @@ const committedMigrations = [
   '0061_guest_credential_class.sql',
   '0062_patient_account_audit_events.sql',
   '0063_patient_saved_doctors.sql',
+  '0064_clinic_queue_defer_policy.sql',
 ];
 
 beforeAll(async () => {
@@ -388,7 +389,8 @@ describe('committed migration chain', () => {
            'schedule_template',
            'consultation_session',
            'queue_entry',
-           'appointment'
+           'appointment',
+           'staff_invite'
          )) NOT VALID`,
     );
     let writerInTransaction = false;

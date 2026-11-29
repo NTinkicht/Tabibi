@@ -57,5 +57,11 @@ receptionist defer workflow: `planQueueDeferral` accepts only a `checked_in` or
 `called` entry in an `open` session, with clinic policy enabled, a permitted actor and
 a 1..500 character reason. The plan keeps/returns the entry to `checked_in` at a fresh
 eligibility tail, clears any priority slot and the called slot, never marks no-show and
-requires an ETA source-epoch bump. The transactional service, route, UI and policy flag
+requires an ETA source-epoch bump.
+
+Slice 2 adds `defer.ts` (`QueueDeferService.defer`) and migration 0064
+(`clinics.queue_defer_enabled`, default off). It locks the session then the entry,
+reads the eligibility tail under lock, applies the plan, compacts the priority
+cohort, bumps `queue_order_version` (the entry triggers move the ETA epoch), audits
+`queue_entry.defer` with the reason and stores an idempotent receipt. The route and UI
 are later slices.
