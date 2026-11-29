@@ -52,6 +52,9 @@ function call(clinicId: string) {
 beforeAll(async () => migrate());
 beforeEach(async () => {
   actorFor.id = ids.receptionist;
+  await pool.query(
+    `DELETE FROM staff_sign_in_rate_limit_buckets WHERE bucket_key LIKE 'staff-status-link:%'`,
+  );
   await pool.query(`TRUNCATE guest_credentials,guest_exchange_ids,appointment_recovery_receipts,
     appointment_lifecycle_receipts,appointment_booking_receipts,appointments,audit_events,
     queue_command_receipts,queue_reorder_receipts,queue_registration_receipts,queue_entries,
@@ -139,5 +142,47 @@ describe('receptionist status-link route against the database', () => {
     expect(
       (await pool.query('SELECT 1 FROM guest_exchange_ids')).rowCount,
     ).toBe(0);
+  });
+
+  it('budgets minting per actor: the 31st call is refused, another actor is unaffected', async () => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 31; attempt += 1)
+      statuses.push((await call(ids.clinic)).status);
+    expect(statuses.slice(0, 30)).not.toContain(429);
+    expect(statuses[30]).toBe(429);
+    const before = (await pool.query('SELECT 1 FROM guest_exchange_ids'))
+      .rowCount;
+    const refused = await call(ids.clinic);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('900');
+    expect(await refused.json()).toMatchObject({ error: 'rate_limited' });
+    expect(
+      (await pool.query('SELECT 1 FROM guest_exchange_ids')).rowCount,
+    ).toBe(before);
+
+    // Throttled-actor requests must not drain the shared ingress bucket.
+    const ingressCount = async () =>
+      Number(
+        (
+          await pool.query<{ request_count: number }>(
+            `SELECT request_count FROM staff_sign_in_rate_limit_buckets WHERE bucket_key='staff-status-link:ingress'`,
+          )
+        ).rows[0]?.request_count ?? 0,
+      );
+    // 30 in-budget calls consumed 30 ingress slots (positive control); the
+    // two refused calls (31st and 32nd) must have consumed none.
+    expect(await ingressCount()).toBe(30);
+
+    const second = randomUUID();
+    await pool.query(
+      `INSERT INTO users(id,auth_subject,display_name) VALUES ($1,'sl-rec-2','Reception 2')`,
+      [second],
+    );
+    await pool.query(
+      `INSERT INTO clinic_memberships(clinic_id,user_id,role) VALUES($1,$2,'receptionist')`,
+      [ids.clinic, second],
+    );
+    actorFor.id = second;
+    expect((await call(ids.clinic)).status).not.toBe(429);
   });
 });
