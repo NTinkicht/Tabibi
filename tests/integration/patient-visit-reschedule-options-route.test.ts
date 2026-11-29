@@ -346,6 +346,26 @@ describe('patient visit reschedule options route', () => {
     expect((await ok.json()).options.length).toBeGreaterThan(0);
   });
 
+  it('does not offer a session that already holds the same dependent (fresh patient records)', async () => {
+    const a = await login(A);
+    const dep = randomUUID();
+    await pool.query(
+      `INSERT INTO patient_dependents(id,owner_user_id,display_name) VALUES($1,$2,'Child')`,
+      [dep, await userId(A)],
+    );
+    const first = await seedVisit(null, inDays(2), 'booked', dep);
+    const second = await seedVisit(null, inDays(4), 'booked', dep);
+    const occupied = (await stateOf(second)).session_id;
+    const free = await seedSession(inDays(6));
+    const res = await options(a, first);
+    expect(res.status).toBe(200);
+    const ids = (await res.json()).options.map(
+      (o: { sessionId: string }) => o.sessionId,
+    );
+    expect(ids).toContain(free);
+    expect(ids).not.toContain(occupied);
+  });
+
   it('refuses a visit that can no longer move with 409', async () => {
     const a = await login(A);
     await seedSession(inDays(5));

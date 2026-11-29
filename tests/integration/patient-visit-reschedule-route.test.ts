@@ -326,6 +326,24 @@ describe('patient visit reschedule route', () => {
     expect((await stateOf(id)).session_id).toBe(target);
   });
 
+  it('refuses a move onto a session that already holds the same dependent (fresh patient records)', async () => {
+    const a = await login(A);
+    const dep = randomUUID();
+    await pool.query(
+      `INSERT INTO patient_dependents(id,owner_user_id,display_name) VALUES($1,$2,'Child')`,
+      [dep, await userId(A)],
+    );
+    const first = await seedVisit(null, inDays(2), 'booked', dep);
+    const second = await seedVisit(null, inDays(4), 'booked', dep);
+    const occupied = (await stateOf(second)).session_id;
+    const before = await stateOf(first);
+    expect((await reschedule(a, first, occupied)).status).toBe(409);
+    expect(await stateOf(first)).toEqual(before);
+    // Positive control: a free session is still accepted for the same dependent.
+    const free = await seedSession(inDays(6));
+    expect((await reschedule(a, first, free)).status).toBe(200);
+  });
+
   it('answers 409 and mutates nothing for unusable targets', async () => {
     const a = await login(A);
     const id = await seedVisit(await userId(A), inDays(3));
