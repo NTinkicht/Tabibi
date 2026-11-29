@@ -145,33 +145,69 @@ export class PatientBookingService {
         }
       }
 
-      // One account-linked record per (clinic, account), serialized so two
-      // first bookings with different keys cannot create two records.
-      await client.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-        [`patient-booking-record:${selection.clinicId}:${input.accountUserId}`],
-      );
-      const found = await client.query<{ id: string }>(
-        `SELECT id FROM patient_operational_records
-          WHERE clinic_id = $1 AND account_user_id = $2
-          ORDER BY created_at, id LIMIT 1 FOR SHARE`,
-        [selection.clinicId, input.accountUserId],
-      );
-      let patientId = found.rows[0]?.id;
-      if (!patientId) {
+      let patientId: string;
+      if (dependentId !== null) {
+        // The operational record is the clinic's view of who is being seen, so
+        // a dependent gets its own record carrying the dependent's name and the
+        // booking locale. It is deliberately not account-linked: ownership is
+        // proved through appointments.dependent_id, and the account holder's
+        // own record is never reused for another person.
         patientId = randomUUID();
-        await client.query(
+        const created = await client.query(
           `INSERT INTO patient_operational_records
-             (id, clinic_id, account_user_id, private_display_name, preferred_locale)
-           VALUES ($1, $2, $3, $4, $5)`,
+             (id, clinic_id, private_display_name, preferred_locale)
+           SELECT $1::uuid, $2::uuid, left(display_name, 120), $4::text
+             FROM patient_dependents
+            WHERE id = $3 AND owner_user_id = $5 AND status = 'active'`,
           [
             patientId,
             selection.clinicId,
-            input.accountUserId,
-            input.accountDisplayName.trim().slice(0, 120) || 'Patient',
+            dependentId,
             input.preferredLocale,
+            input.accountUserId,
           ],
         );
+        if (created.rowCount !== 1) throw new PatientBookingRejectedError();
+      } else {
+        // One account-linked record per (clinic, account), serialized so two
+        // first bookings with different keys cannot create two records.
+        await client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [
+            `patient-booking-record:${selection.clinicId}:${input.accountUserId}`,
+          ],
+        );
+        const found = await client.query<{ id: string }>(
+          `SELECT id FROM patient_operational_records
+            WHERE clinic_id = $1 AND account_user_id = $2
+            ORDER BY created_at, id LIMIT 1 FOR UPDATE`,
+          [selection.clinicId, input.accountUserId],
+        );
+        const existingId = found.rows[0]?.id;
+        if (existingId) {
+          patientId = existingId;
+          // Notifications read the record's locale, so it follows the latest booking.
+          await client.query(
+            `UPDATE patient_operational_records
+                SET preferred_locale = $2, updated_at = now()
+              WHERE id = $1 AND preferred_locale <> $2`,
+            [patientId, input.preferredLocale],
+          );
+        } else {
+          patientId = randomUUID();
+          await client.query(
+            `INSERT INTO patient_operational_records
+               (id, clinic_id, account_user_id, private_display_name, preferred_locale)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [
+              patientId,
+              selection.clinicId,
+              input.accountUserId,
+              input.accountDisplayName.trim().slice(0, 120) || 'Patient',
+              input.preferredLocale,
+            ],
+          );
+        }
       }
 
       const order = await client.query<{ next_order: string }>(

@@ -31,28 +31,33 @@ beforeEach(async () => {
 });
 afterAll(async () => pool.end());
 
-async function seed(starts = '2099-03-01T08:00:00.000Z') {
-  const clinicId = randomUUID();
-  const doctorId = randomUUID();
+async function seed(
+  starts = '2099-03-01T08:00:00.000Z',
+  same?: { clinicId: string; doctorId: string },
+) {
+  const clinicId = same?.clinicId ?? randomUUID();
+  const doctorId = same?.doctorId ?? randomUUID();
   const doctorUserId = randomUUID();
   const sessionId = randomUUID();
   const endsAt = new Date(new Date(starts).getTime() + 3_600_000).toISOString();
-  await pool.query(
-    `INSERT INTO users (id, auth_subject, display_name) VALUES ($1, $2, 'Dr')`,
-    [doctorUserId, `pb-doctor-${doctorUserId}`],
-  );
-  await pool.query(
-    `INSERT INTO clinics (id, tenant_key, name, status) VALUES ($1, $2, 'C', 'active')`,
-    [clinicId, `pb-${clinicId}`],
-  );
-  await pool.query(
-    `INSERT INTO doctor_profiles (id, user_id, display_name) VALUES ($1, $2, 'Dr')`,
-    [doctorId, doctorUserId],
-  );
-  await pool.query(
-    `INSERT INTO doctor_clinics (clinic_id, doctor_id) VALUES ($1, $2)`,
-    [clinicId, doctorId],
-  );
+  if (!same) {
+    await pool.query(
+      `INSERT INTO users (id, auth_subject, display_name) VALUES ($1, $2, 'Dr')`,
+      [doctorUserId, `pb-doctor-${doctorUserId}`],
+    );
+    await pool.query(
+      `INSERT INTO clinics (id, tenant_key, name, status) VALUES ($1, $2, 'C', 'active')`,
+      [clinicId, `pb-${clinicId}`],
+    );
+    await pool.query(
+      `INSERT INTO doctor_profiles (id, user_id, display_name) VALUES ($1, $2, 'Dr')`,
+      [doctorId, doctorUserId],
+    );
+    await pool.query(
+      `INSERT INTO doctor_clinics (clinic_id, doctor_id) VALUES ($1, $2)`,
+      [clinicId, doctorId],
+    );
+  }
   await pool.query(
     `INSERT INTO consultation_sessions
        (id, clinic_id, doctor_id, service_date, starts_at, ends_at, status)
@@ -67,7 +72,7 @@ async function seed(starts = '2099-03-01T08:00:00.000Z') {
     endsAt,
   });
   if (!reference) throw new Error('selection not issued');
-  return { clinicId, sessionId, reference };
+  return { clinicId, doctorId, sessionId, reference };
 }
 
 async function account(name = 'Amina Patient') {
@@ -172,6 +177,51 @@ describe('patient account booking', () => {
       ).rejects.toBeInstanceOf(PatientBookingRejectedError);
     }
     expect(await counts()).toEqual(before);
+  });
+
+  it('shows the dependent, not the account holder, on the clinic record', async () => {
+    const a = await account('Holder Parent');
+    const dep = await dependent(a.id);
+    const s = await seed();
+    const result = await service.book(
+      req(a, s.reference, { dependentId: dep }),
+    );
+    const row = await pool.query(
+      `SELECT p.private_display_name, p.account_user_id, p.preferred_locale
+         FROM appointments ap JOIN patient_operational_records p ON p.id = ap.patient_id
+        WHERE ap.id = $1`,
+      [result.appointmentId],
+    );
+    expect(row.rows[0]).toEqual({
+      private_display_name: 'Child',
+      account_user_id: null,
+      preferred_locale: 'fr',
+    });
+    // The holder can still book the same session for themselves.
+    const own = await service.book(
+      req(a, s.reference, { idempotencyKey: 'own' }),
+    );
+    expect(own.subjectKind).toBe('self');
+    const history = await new PatientVisitHistoryService(pool).list(a.id);
+    const text = JSON.stringify(history);
+    expect(text).toContain(result.appointmentId);
+    expect(text).toContain(own.appointmentId);
+  });
+
+  it('refreshes the reused account record locale from the latest booking', async () => {
+    const a = await account();
+    const s = await seed();
+    const t = await seed('2099-03-02T08:00:00.000Z', s);
+    await service.book(req(a, s.reference));
+    await service.book({
+      ...req(a, t.reference, { idempotencyKey: 'pb-key-2' }),
+      preferredLocale: 'ar',
+    });
+    const rows = await pool.query(
+      `SELECT preferred_locale FROM patient_operational_records WHERE account_user_id = $1`,
+      [a.id],
+    );
+    expect(rows.rows).toEqual([{ preferred_locale: 'ar' }]);
   });
 
   it('replays an exact retry and rejects the same key for a different request', async () => {
