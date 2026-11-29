@@ -14,6 +14,7 @@ import {
 } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/route';
 import { POST as entryCommand } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/commands/route';
 import { POST as restoreEntry } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/restore/route';
+import { POST as deferEntry } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/defer/route';
 import { POST as transferEntry } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/transfer/route';
 import { POST as reorder } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/reorder/route';
 import { GET as dashboard } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/dashboard/route';
@@ -430,6 +431,62 @@ describe('queue routes enforce the target clinic role', () => {
       [entries[0]],
     );
     expect(r.rows[0]!.state).toBe('checked_in');
+  });
+
+  it('queue defer is policy gated, denied to other clinics and doctors, allowed to reception', async () => {
+    const deferRequest = async (
+      subject: string,
+      clinicId = ids.clinicA,
+      reason = 'Patient stepped out',
+    ) =>
+      deferEntry(
+        request(
+          `${sessionPath(clinicId)}/queue/${entries[0]}/defer`,
+          'POST',
+          await cookieFor(subject),
+          { reason },
+        ),
+        entryCtx(entries[0]!, clinicId),
+      );
+    const states = await entryStates();
+    // Policy is default off: reception is refused for the policy reason.
+    const off = await deferRequest(subjects.receptionistA);
+    expect(off.status).toBe(409);
+    expect(JSON.stringify(await off.json())).toContain(
+      'Queue defer is not enabled for this clinic',
+    );
+    expect(await entryStates()).toEqual(states);
+    await pool.query(
+      'UPDATE clinics SET queue_defer_enabled=true WHERE id=$1',
+      [ids.clinicA],
+    );
+    try {
+      for (const s of [subjects.adminB, subjects.doctorA, subjects.doctorA2])
+        expect(await status(deferRequest(s)), s).toBe(403);
+      const idor = await status(deferRequest(subjects.adminB, ids.clinicB));
+      expect(idor).toBeGreaterThanOrEqual(400);
+      expect(idor).toBeLessThan(500);
+      expect(
+        await status(deferRequest(subjects.receptionistA, ids.clinicA, '  ')),
+      ).toBe(400);
+      expect(await entryStates()).toEqual(states);
+      // Positive control: the same payload succeeds for clinic-A reception.
+      const ok = await deferRequest(subjects.receptionistA);
+      expect(ok.status).toBe(200);
+      expect(((await ok.json()) as { state?: string }).state).toBe(
+        'checked_in',
+      );
+      const audit = await pool.query(
+        `SELECT 1 FROM audit_events WHERE clinic_id=$1 AND entity_id=$2 AND action='queue_entry.defer'`,
+        [ids.clinicA, entries[0]],
+      );
+      expect(audit.rowCount).toBe(1);
+    } finally {
+      await pool.query(
+        'UPDATE clinics SET queue_defer_enabled=false WHERE id=$1',
+        [ids.clinicA],
+      );
+    }
   });
 
   it('walk-in transfer is denied to other clinics and doctors, allowed to reception', async () => {

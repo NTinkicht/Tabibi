@@ -105,6 +105,10 @@ const fixtures: Record<string, Fixture> = {
     body: { command: 'check_in' },
     headers: KEY,
   },
+  'POST clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/defer': {
+    body: REASON,
+    headers: KEY,
+  },
   'POST clinics/[clinicId]/sessions/[sessionId]/queue/[entryId]/reorder': {
     body: { targetPosition: 1, expectedVersion: 0, ...REASON },
   },

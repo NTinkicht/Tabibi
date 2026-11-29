@@ -72,6 +72,7 @@ const EXPECTED: Record<string, readonly Method[]> = {
   'sessions/[sessionId]/delay': ['POST'],
   'sessions/[sessionId]/queue': ['GET', 'POST'],
   'sessions/[sessionId]/queue/[entryId]/commands': ['POST'],
+  'sessions/[sessionId]/queue/[entryId]/defer': ['POST'],
   'sessions/[sessionId]/queue/[entryId]/reorder': ['POST'],
   'sessions/[sessionId]/queue/[entryId]/restore': ['POST'],
   'sessions/[sessionId]/queue/[entryId]/status-link': ['POST'],
@@ -201,7 +202,7 @@ describe('staff clinic route inventory', () => {
       );
     }
     expect(discovered).toEqual(EXPECTED);
-    expect(mutations).toHaveLength(30);
+    expect(mutations).toHaveLength(31);
     expect(reads).toHaveLength(15);
   });
 });
