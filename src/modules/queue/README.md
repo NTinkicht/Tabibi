@@ -49,3 +49,13 @@ rolls the cancellation back and an exact retry adds none.
 Doctor delay `declare`/`update` (`SessionService.delay`) writes one `session_delayed` intent (payload
 `{locale, delayMinutes}` only) per waiting, checked-in or called entry in the same transaction; `clear`
 writes none, an outbox failure rolls the delay back and an exact retry adds none.
+
+## Defer contract (TAB-P1-09, slice 1)
+
+`defer-contract.ts` (`queue-defer/v1`) is the pure, database-free rule for the
+receptionist defer workflow: `planQueueDeferral` accepts only a `checked_in` or
+`called` entry in an `open` session, with clinic policy enabled, a permitted actor and
+a 1..500 character reason. The plan keeps/returns the entry to `checked_in` at a fresh
+eligibility tail, clears any priority slot and the called slot, never marks no-show and
+requires an ETA source-epoch bump. The transactional service, route, UI and policy flag
+are later slices.
