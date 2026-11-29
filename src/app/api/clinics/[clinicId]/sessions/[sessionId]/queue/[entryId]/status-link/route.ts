@@ -6,6 +6,11 @@ import {
 import { getPool } from '@/platform/database/pool';
 import { operationalJson } from '@/platform/http/operational-response';
 import {
+  SIGN_IN_RATE_WINDOW_SECONDS,
+  consumeSignInBudget,
+  keyDigest,
+} from '@/platform/http/sign-in-rate-limit';
+import {
   authenticatedClinicScope,
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
@@ -21,6 +26,12 @@ const paramsSchema = z.object({
   entryId: z.string().uuid(),
 });
 
+// TAB-P1-07 abuse bound: each call mints a fresh credential, so a staff
+// session gets a per-actor budget plus a shared ingress budget.
+const ACTOR_LIMIT = 30;
+const INGRESS_LIMIT = 300;
+const INGRESS_BUCKET = 'staff-status-link:ingress';
+
 type Context = {
   params: Promise<{ clinicId: string; sessionId: string; entryId: string }>;
 };
@@ -29,12 +40,25 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (requestId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (requestId) => {
     requireSameOrigin(request);
     const { clinicId, sessionId, entryId } = paramsSchema.parse(
       await context.params,
     );
     const scope = await authenticatedClinicScope(request, clinicId);
+    // Actor budget first: a throttled account must be refused before it can
+    // consume any of the deployment-wide ingress budget shared by all clinics.
+    const withinActor = await consumeSignInBudget(
+      `staff-status-link:actor:${keyDigest(scope.actorUserId)}`,
+      ACTOR_LIMIT,
+    );
+    const withinSource =
+      withinActor && (await consumeSignInBudget(INGRESS_BUCKET, INGRESS_LIMIT));
+    if (!withinActor || !withinSource) {
+      rateLimited = true;
+      return { status: 429, body: { error: 'rate_limited', requestId } };
+    }
     // requireSameOrigin guarantees the Origin header matches this request's
     // own host, so the link can only point back at the serving deployment.
     const origin = new URL(request.headers.get('origin') ?? '');
@@ -77,4 +101,7 @@ export async function POST(
       throw error;
     }
   });
+  if (rateLimited)
+    response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));
+  return response;
 }

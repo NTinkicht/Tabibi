@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const issue = vi.fn();
 const scopeFor = vi.fn();
+const consume = vi.fn();
+vi.mock('@/platform/http/sign-in-rate-limit', async (original) => ({
+  ...(await original<typeof import('@/platform/http/sign-in-rate-limit')>()),
+  consumeSignInBudget: (...args: unknown[]) => consume(...args),
+}));
 vi.mock('@/modules/guest-access', () => ({
   GuestAccessRejectedError: class GuestAccessRejectedError extends Error {},
   GuestAccessService: class {
@@ -44,6 +49,8 @@ describe('POST status-link (receptionist-assisted guest link)', () => {
   beforeEach(() => {
     issue.mockReset();
     scopeFor.mockReset();
+    consume.mockReset();
+    consume.mockResolvedValue(true);
     scopeFor.mockResolvedValue({
       clinicId: ids.clinicId,
       actorUserId: 'actor-1',
@@ -123,5 +130,63 @@ describe('POST status-link (receptionist-assisted guest link)', () => {
     );
     expect(response.status).toBe(400);
     expect(issue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['actor', 'staff-status-link:actor:'],
+    ['ingress', 'staff-status-link:ingress'],
+  ])(
+    'returns 429 with retry-after when the %s budget is exhausted and issues nothing',
+    async (_label, bucketPrefix) => {
+      consume.mockImplementation(async (key: string) => {
+        return !String(key).startsWith(bucketPrefix);
+      });
+      issue.mockResolvedValue({
+        exchangeId: EXCHANGE,
+        expiresAt: new Date('2026-11-02T10:10:00Z'),
+      });
+      const response = await call();
+      expect(response.status).toBe(429);
+      expect(response.headers.get('retry-after')).toBe('900');
+      expect(await response.json()).toMatchObject({ error: 'rate_limited' });
+      expect(issue).not.toHaveBeenCalled();
+      // Positive control: with budget available the same request mints.
+      consume.mockResolvedValue(true);
+      expect((await call()).status).toBe(201);
+      expect(issue).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not consume the shared ingress budget once the actor budget is exhausted', async () => {
+    consume.mockImplementation(
+      async (key: string) =>
+        !String(key).startsWith('staff-status-link:actor:'),
+    );
+    const response = await call();
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('900');
+    expect(await response.json()).toMatchObject({ error: 'rate_limited' });
+    const keys = consume.mock.calls.map((c) => String(c[0]));
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^staff-status-link:actor:/);
+    expect(keys).not.toContain('staff-status-link:ingress');
+    // Positive control: an in-budget request consumes both buckets.
+    consume.mockReset();
+    consume.mockResolvedValue(true);
+    issue.mockResolvedValue({
+      exchangeId: EXCHANGE,
+      expiresAt: new Date('2026-11-02T10:10:00Z'),
+    });
+    expect((await call()).status).toBe(201);
+    expect(consume.mock.calls.map((c) => String(c[0]))).toContain(
+      'staff-status-link:ingress',
+    );
+  });
+
+  it('does not consume any budget for unauthenticated or cross-site callers', async () => {
+    scopeFor.mockRejectedValue(new StaffAuthenticationError());
+    expect((await call()).status).toBe(401);
+    expect((await call('https://attacker.example')).status).toBe(403);
+    expect(consume).not.toHaveBeenCalled();
   });
 });
