@@ -10,7 +10,7 @@ import {
 import type { QueueCommand } from '@/modules/queue/lifecycle-contract';
 
 type Copy = (typeof receptionistCopy)['fr'] | (typeof receptionistCopy)['ar'];
-export type PanelAction = 'prioritise' | 'no_show' | 'cancel';
+export type PanelAction = 'prioritise' | 'defer' | 'no_show' | 'cancel';
 
 export interface RegionHandlers {
   t: Copy;
@@ -41,6 +41,7 @@ const PRIMARY_LABEL: Partial<Record<QueueCommand, keyof Copy>> = {
 };
 const PANEL_LABEL: Record<PanelAction, keyof Copy> = {
   prioritise: 'prioritise',
+  defer: 'defer',
   no_show: 'noShow',
   cancel: 'cancelEntry',
 };

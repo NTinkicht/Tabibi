@@ -96,6 +96,7 @@ export function WalkInQueue({
   const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
   const [stale, setStale] = useState(false);
   const [timezone, setTimezone] = useState('UTC');
+  const [deferEnabled, setDeferEnabled] = useState(false);
   const undelivered = useUndeliveredCount(clinicId);
   const pendingKeysRef = useRef(new Map<string, string>());
   const loadRequestRef = useRef(0);
@@ -116,6 +117,7 @@ export function WalkInQueue({
         session?: DashboardSession;
         generatedAt?: string;
         timezone?: string;
+        deferEnabled?: boolean;
         refreshAfterSeconds?: number;
         message?: string;
       };
@@ -125,6 +127,7 @@ export function WalkInQueue({
       setEntries(body.entries);
       setSession(body.session);
       if (body.timezone) setTimezone(body.timezone);
+      setDeferEnabled(body.deferEnabled === true);
       setQueueOrderVersion(body.session.queueOrderVersion);
       setRefreshedAt(new Date(body.generatedAt));
       hasSnapshotRef.current = true;
@@ -393,6 +396,41 @@ export function WalkInQueue({
   }
 
   /** Restore exactly the action shown in the status bar (reason required). */
+  /** Defer = keep/return the entry to checked_in at a fresh tail (queue-defer/v1). */
+  async function defer(entry: WaitingEntry, reason: string) {
+    const operation = `${entry.id}:defer:${reason}`;
+    const idempotencyKey = pendingKeysRef.current.get(operation) ?? key();
+    pendingKeysRef.current.set(operation, idempotencyKey);
+    setPendingEntry(entry.id);
+    setMessage('');
+    try {
+      const response = await fetch(
+        `/api/clinics/${clinicId}/sessions/${sessionId}/queue/${entry.id}/defer`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'idempotency-key': idempotencyKey,
+          },
+          body: JSON.stringify({ reason }),
+        },
+      );
+      const body = (await response.json()) as { message?: string };
+      if (!response.ok) throw new Error(body.message);
+      pendingKeysRef.current.delete(operation);
+      setLastAction(formatLastAction(t.lastAction, entry, t.deferred));
+      setRestorable(null);
+      setRestoreReason('');
+      await load();
+    } catch (error) {
+      setMessage(
+        error instanceof Error && error.message ? error.message : t.queueError,
+      );
+    } finally {
+      setPendingEntry(null);
+    }
+  }
+
   async function restoreLast() {
     const entry = restorable;
     const reason = restoreReason.trim();
@@ -597,7 +635,9 @@ export function WalkInQueue({
   }
 
   const consoleView = session
-    ? buildConsoleView(entries as unknown as ConsoleEntry[], session.status)
+    ? buildConsoleView(entries as unknown as ConsoleEntry[], session.status, {
+        deferEnabled,
+      })
     : null;
   const nextCallable = consoleView?.nextCallable ?? null;
   function callNext() {
@@ -613,6 +653,7 @@ export function WalkInQueue({
     const target = entries.find((item) => item.id === entry.id);
     if (!target) return;
     if (action === 'prioritise') void prioritise(target, reason);
+    else if (action === 'defer') void defer(target, reason);
     else void command(target, action, reason);
   }
   const regions = {
