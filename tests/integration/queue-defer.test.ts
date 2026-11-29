@@ -8,6 +8,9 @@ import {
   QueueService,
   QueueValidationError,
 } from '@/modules/queue';
+import { GuestLinkEnvelope } from '@/modules/guest-access/link-envelope';
+import { QueueTransferService } from '@/modules/queue/transfer';
+import { SessionService } from '@/modules/session';
 import { migrate } from '../../scripts/db/lib';
 
 // TAB-P1-09 slice 2: transactional receptionist defer service.
@@ -22,6 +25,7 @@ const ids = {
   doctor: randomUUID(),
   session: randomUUID(),
   closed: randomUUID(),
+  target: randomUUID(),
 };
 const scope = { clinicId: ids.clinic, actorUserId: ids.receptionist };
 let seq = 0;
@@ -31,7 +35,8 @@ const svc = () => new QueueDeferService(pool);
 
 beforeAll(async () => migrate());
 beforeEach(async () => {
-  await pool.query(`TRUNCATE audit_events, queue_command_receipts,
+  await pool.query(`TRUNCATE appointment_lifecycle_receipts, appointment_booking_receipts,
+    appointments, audit_events, queue_command_receipts,
     queue_reorder_receipts, queue_registration_receipts, queue_entries,
     patient_operational_records, session_command_receipts,
     consultation_sessions, schedule_templates, doctor_clinics, doctor_profiles,
@@ -71,8 +76,9 @@ beforeEach(async () => {
       (id,clinic_id,doctor_id,service_date,starts_at,ends_at,status)
       VALUES
       ($1,$3,$4,'2026-09-18','2026-09-18 09:00Z','2026-09-18 12:00Z','open'),
-      ($2,$3,$4,'2026-09-19','2026-09-19 09:00Z','2026-09-19 12:00Z','closed')`,
-    [ids.session, ids.closed, ids.clinic, ids.doctor],
+      ($2,$3,$4,'2026-09-19','2026-09-19 09:00Z','2026-09-19 12:00Z','closed'),
+      ($5,$3,$4,'2026-09-20','2026-09-20 09:00Z','2026-09-20 12:00Z','planned')`,
+    [ids.session, ids.closed, ids.clinic, ids.doctor, ids.target],
   );
 });
 afterAll(async () => {
@@ -379,5 +385,115 @@ describe('queue defer service', () => {
     ).rows.map((r) => r.eligibility_order);
     expect(new Set(orders).size).toBe(orders.length);
     expect((await row(b)).state).toBe('checked_in');
+  });
+
+  describe('linked appointment and lifecycle races', () => {
+    // Appointment-sourced entry so the production sync trigger
+    // (synchronize_appointment_from_queue_state) is exercised: the appointment
+    // starts confirmed and the check_in/call transitions drive its status.
+    async function appointmentEntry(name: string) {
+      const entryId = await walkIn(name);
+      await pool.query(
+        `UPDATE queue_entries SET source='appointment' WHERE id=$1`,
+        [entryId],
+      );
+      const appointment = await linkAppointment(entryId);
+      await cmd(entryId, 'check_in');
+      expect((await appointmentOf(appointment)).status).toBe('checked_in');
+      return { entryId, appointment };
+    }
+    async function linkAppointment(entryId: string) {
+      const patient = (
+        await pool.query<{ patient_id: string }>(
+          'SELECT patient_id FROM queue_entries WHERE id=$1',
+          [entryId],
+        )
+      ).rows[0]!.patient_id;
+      const appointment = randomUUID();
+      await pool.query(
+        `INSERT INTO appointments
+           (id,clinic_id,doctor_id,session_id,patient_id,queue_entry_id,status,
+            scheduled_start_at,scheduled_end_at,preferred_locale)
+         VALUES($1,$2,$3,$4,$5,$6,'confirmed','2026-09-18 10:00Z',
+                '2026-09-18 10:20Z','fr')`,
+        [appointment, ids.clinic, ids.doctor, ids.session, patient, entryId],
+      );
+      return appointment;
+    }
+    const appointmentOf = async (id: string) =>
+      (
+        await pool.query<{ status: string; queue_entry_id: string }>(
+          'SELECT status, queue_entry_id FROM appointments WHERE id=$1',
+          [id],
+        )
+      ).rows[0]!;
+
+    it('keeps the linked appointment checked_in for checked_in and called entries', async () => {
+      const { entryId: a, appointment: apptA } = await appointmentEntry('A');
+      const { entryId: b, appointment: apptB } = await appointmentEntry('B');
+      await defer(a);
+      await cmd(b, 'call');
+      expect((await row(b)).state).toBe('called');
+      await defer(b);
+      expect((await row(b)).state).toBe('checked_in');
+      expect(await appointmentOf(apptA)).toEqual({
+        status: 'checked_in',
+        queue_entry_id: a,
+      });
+      expect(await appointmentOf(apptB)).toEqual({
+        status: 'checked_in',
+        queue_entry_id: b,
+      });
+    });
+
+    it('settles defer against session cancel coherently: the entry ends cancelled, never active', async () => {
+      const a = await checkedIn('A');
+      const sessions = new SessionService(pool);
+      const results = await Promise.allSettled([
+        defer(a),
+        sessions.command(scope, ids.session, {
+          command: 'cancel',
+          reason: 'Doctor unavailable',
+          idempotencyKey: key(),
+          correlationId: 'qd-cancel',
+        }),
+      ]);
+      expect(results[1]!.status).toBe('fulfilled');
+      expect((await row(a)).state).toBe('cancelled');
+      const status = (
+        await pool.query<{ status: string }>(
+          'SELECT status FROM consultation_sessions WHERE id=$1',
+          [ids.session],
+        )
+      ).rows[0]!.status;
+      expect(status).toBe('cancelled');
+    });
+
+    it('settles defer against transfer so the entry is active in exactly one session', async () => {
+      const a = await checkedIn('A');
+      const results = await Promise.allSettled([
+        defer(a),
+        new QueueTransferService(
+          pool,
+          new GuestLinkEnvelope('x'.repeat(48)),
+        ).transfer(scope, ids.session, a, {
+          targetSessionId: ids.target,
+          reason: 'Doctor moved the consultation',
+          idempotencyKey: key(),
+          correlationId: 'qd-transfer',
+        }),
+      ]);
+      expect(results[1]!.status).toBe('fulfilled');
+      const active = (
+        await pool.query<{ session_id: string; n: string }>(
+          `SELECT session_id, count(*)::text n FROM queue_entries
+            WHERE state IN ('checked_in','called','waiting')
+              AND session_id IN ($1,$2) GROUP BY session_id`,
+          [ids.session, ids.target],
+        )
+      ).rows;
+      expect(active).toEqual([{ session_id: ids.target, n: '1' }]);
+      expect((await row(a)).state).toBe('cancelled');
+    });
   });
 });
