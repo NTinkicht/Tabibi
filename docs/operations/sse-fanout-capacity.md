@@ -4,16 +4,16 @@ This page models how much database work the two guest live-status streams create
 
 ## How a stream works today
 
-Both routes are change hints, not data pipes. The server re-reads the guest snapshot from PostgreSQL on a fixed tick, sends a content-free `change` event only when the projection differs, and closes after a bounded number of ticks so the client reconnects (and is re-checked, rate limited and revalidated). There is no in-memory broadcast: **every open stream costs one database snapshot read per tick**, on the shared pool created by `src/platform/database/pool.ts` (`max: 10` connections per server process).
+Both routes are change hints, not data pipes. The server re-reads the guest snapshot from PostgreSQL on a fixed tick, sends a content-free `change` event only when the projection differs, and closes after a bounded number of ticks so the client reconnects (and is re-checked, rate limited and revalidated). There is no in-memory broadcast: **every open stream costs one snapshot refresh per tick (1 to 2 SQL reads)**, on the shared pool created by `src/platform/database/pool.ts` (`max: 10` connections per server process).
 
 ## Per-stream figures
 
-| Route | Source | Tick (s) | Ticks per connection | Lifetime (s) | Snapshot reads per connection | Reads per second per 1000 streams (incl. reconnect) |
-|---|---|---|---|---|---|---|
-| Exchange-origin status cookie | `src/app/api/guest/status/stream/route.ts` | 15 | 8 | 105 | 8 | 76.2 |
-| Booking-origin bearer | `src/app/api/public/bookings/live-queue-stream/route.ts` | 5 | 24 | 115 | 24 | 208.7 |
+| Route | Source | Tick (s) | Ticks per connection | Lifetime (s) | SQL reads per tick | SQL reads per connection | Reads per second per 1000 streams (incl. reconnect) |
+|---|---|---|---|---|---|---|---|
+| Exchange-origin status cookie | `src/app/api/guest/status/stream/route.ts` | 15 | 8 | 105 | 2 | 16 | 152.4 |
+| Booking-origin bearer | `src/app/api/public/bookings/live-queue-stream/route.ts` | 5 | 24 | 115 | 1 | 24 | 208.7 |
 
-Definitions: the connect request performs one read (bootstrap), each later tick performs one more, so reads per connection equal the tick count. Lifetime is `(ticks - 1) x tick`. Reads per second per 1000 streams is `1000 x reads / lifetime`: a continuously maintained stream reconnects as soon as it closes, and each reconnect repeats the bootstrap read, so this is higher than `1000 / tick`. It assumes zero reconnect delay; any delay lowers it slightly (the booking client waits 1 s after a successful stream ends, giving 206.9). Terminal snapshots end a stream earlier, so these are upper bounds.
+Definitions: the connect request performs one snapshot refresh (bootstrap) and each later tick performs one more, so refreshes per connection equal the tick count. A refresh is not one SQL read: the cookie route calls `GuestStatusService.getSnapshot()`, which first runs a credential `SELECT` in `GuestAccessService.resolveBearer()` and then the snapshot query (2 reads), while the booking route runs a single combined query (1 read). SQL reads per connection are refreshes times SQL reads per tick. Lifetime is `(ticks - 1) x tick`. Reads per second per 1000 streams is `1000 x reads / lifetime`: a continuously maintained stream reconnects as soon as it closes, and each reconnect repeats the bootstrap read, so this is higher than `1000 / tick`. It assumes zero reconnect delay; any delay lowers it slightly (the booking client waits 1 s after a successful stream ends, giving 206.9). Terminal snapshots end a stream earlier, so these are upper bounds.
 
 ## Connect-rate limits
 
@@ -21,7 +21,7 @@ Both routes allow 3 connections per minute per authenticated credential and 6 pe
 
 ## Pool budget arithmetic
 
-With `R` = mean snapshot read time in seconds and `T` = tick, one process can sustain roughly `10 x T / R` concurrent streams before reads queue behind the 10-connection pool, ignoring all other traffic. Example only (the real `R` is unmeasured): at `R = 5 ms`, 10 x 15 / 0.005 = 30000 cookie-route streams or 10000 booking-route streams per process. The booking route is three times costlier per stream because its tick is three times shorter. Reception, booking and notification traffic share the same pool, so plan for a fraction of the figure.
+With `R` = mean SQL read time in seconds, `T` = tick and `q` = SQL reads per tick, one process can sustain roughly `10 x T / (q x R)` concurrent streams before reads queue behind the 10-connection pool, ignoring all other traffic. Example only (the real `R` is unmeasured): at `R = 5 ms`, 10 x 15 / (2 x 0.005) = 15000 cookie-route streams or 10 x 5 / (1 x 0.005) = 10000 booking-route streams per process. Per stream, the booking route costs about 1.4 times the cookie route in SQL reads per second (its tick is three times shorter, but each cookie tick costs two reads). Reception, booking and notification traffic share the same pool, so plan for a fraction of the figure.
 
 ## PROPOSED budgets (to be fixed before the load test)
 

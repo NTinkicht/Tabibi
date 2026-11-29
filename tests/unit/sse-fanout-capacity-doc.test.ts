@@ -35,6 +35,7 @@ interface Row {
   tick: number;
   ticks: number;
   lifetime: number;
+  queriesPerTick: number;
   reads: number;
   readsPerSecPer1000: number;
 }
@@ -54,12 +55,19 @@ export function figureRows(markdown: string): Row[] {
       tick: Number(c[3]),
       ticks: Number(c[4]),
       lifetime: Number(c[5]),
-      reads: Number(c[6]),
-      readsPerSecPer1000: Number(c[7]),
+      queriesPerTick: Number(c[6]),
+      reads: Number(c[7]),
+      readsPerSecPer1000: Number(c[8]),
     });
   }
   return rows;
 }
+
+/** SQL reads per snapshot refresh, verified against the services by a test below. */
+const QUERIES_PER_TICK: Record<string, number> = {
+  'src/app/api/guest/status/stream/route.ts': 2,
+  'src/app/api/public/bookings/live-queue-stream/route.ts': 1,
+};
 
 /** Sources whose documented row no longer matches the route constants. */
 function driftedRoutes(markdown: string): string[] {
@@ -70,10 +78,14 @@ function driftedRoutes(markdown: string): string[] {
         row.tick === k.tickSeconds &&
         row.ticks === k.ticks &&
         row.lifetime === (k.ticks - 1) * k.tickSeconds &&
-        row.reads === k.ticks &&
+        row.queriesPerTick === QUERIES_PER_TICK[row.source] &&
+        row.reads === k.ticks * QUERIES_PER_TICK[row.source] &&
         row.readsPerSecPer1000 ===
           Number(
-            ((1000 * k.ticks) / ((k.ticks - 1) * k.tickSeconds)).toFixed(1),
+            (
+              (1000 * k.ticks * QUERIES_PER_TICK[row.source]) /
+              ((k.ticks - 1) * k.tickSeconds)
+            ).toFixed(1),
           )
       );
     })
@@ -122,10 +134,46 @@ describe('SSE fan-out capacity model', () => {
     expect(markdown).toContain('`max: 10`');
   });
 
+  it('derives SQL reads per tick from the services the routes call', () => {
+    const status = readFileSync(
+      join(ROOT, 'src/modules/guest-status/index.ts'),
+      'utf8',
+    );
+    const body = status.slice(status.indexOf('async getSnapshot('));
+    const snapshot = body.slice(
+      0,
+      body.indexOf('private async getActiveSnapshot'),
+    );
+    // Cookie route: credential SELECT (authorize) then the snapshot query.
+    expect(snapshot).toMatch(/this\.guestAccess\.authorize\(/);
+    expect(snapshot).toMatch(/this\.getActiveSnapshot\(/);
+    const access = readFileSync(
+      join(ROOT, 'src/modules/guest-access/index.ts'),
+      'utf8',
+    );
+    const resolve = access.slice(access.indexOf('private async resolveBearer'));
+    expect(resolve.slice(0, 1200)).toMatch(/abortableQuery</);
+    expect(
+      status
+        .slice(status.indexOf('private async getActiveSnapshot'))
+        .slice(0, 400),
+    ).toMatch(/abortableQuery</);
+    // Booking route: one combined query.
+    const booking = readFileSync(
+      join(ROOT, 'src/modules/public-guest-live-queue-status/index.ts'),
+      'utf8',
+    );
+    expect(booking.match(/abortableQuery[<(]/g)).toHaveLength(1);
+    expect(QUERIES_PER_TICK).toEqual({
+      'src/app/api/guest/status/stream/route.ts': 2,
+      'src/app/api/public/bookings/live-queue-stream/route.ts': 1,
+    });
+  });
+
   it('detects a changed tick and a bad cited path (positive controls)', () => {
     const drifted = markdown.replace(
-      '| 15 | 8 | 105 | 8 | 76.2 |',
-      '| 10 | 8 | 70 | 8 | 114.3 |',
+      '| 15 | 8 | 105 | 2 | 16 | 152.4 |',
+      '| 10 | 8 | 70 | 2 | 16 | 228.6 |',
     );
     expect(drifted).not.toBe(markdown);
     expect(driftedRoutes(drifted)).toEqual([
