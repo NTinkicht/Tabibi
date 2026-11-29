@@ -41,7 +41,8 @@ export class PatientVisitRescheduleOptionsService {
       appointment_status: string;
       queue_state: string;
     }>(
-      `SELECT appt.clinic_id, appt.doctor_id, appt.patient_id, appt.dependent_id, appt.session_id,
+      `SELECT appt.clinic_id, appt.doctor_id, appt.patient_id, appt.dependent_id,
+              appt.session_id,
               appt.status::text AS appointment_status,
               entry.state::text AS queue_state
          FROM appointments appt
