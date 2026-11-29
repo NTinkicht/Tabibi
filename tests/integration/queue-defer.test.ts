@@ -273,6 +273,112 @@ describe('queue defer service', () => {
     );
   });
 
+  describe('concurrency and exactly-once settlement', () => {
+    async function activeOrders() {
+      return (
+        await pool.query<{ eligibility_order: string }>(
+          `SELECT eligibility_order FROM queue_entries
+            WHERE session_id=$1 AND eligibility_order IS NOT NULL
+            ORDER BY eligibility_order`,
+          [ids.session],
+        )
+      ).rows.map((r) => Number(r.eligibility_order));
+    }
+
+    it('settles defer against start_consultation on a called entry coherently', async () => {
+      const a = await checkedIn('A');
+      await cmd(a, 'call');
+      const results = await Promise.allSettled([
+        defer(a),
+        cmd(a, 'start_consultation'),
+      ]);
+      expect(results.some((r) => r.status === 'fulfilled')).toBe(true);
+      const after = await row(a);
+      expect(['checked_in', 'in_consultation']).toContain(after.state);
+      if (after.state === 'in_consultation') {
+        // Defer lost the race: it must have been refused, never half applied.
+        expect(results[0]!.status).toBe('rejected');
+        expect(after.priority_order).toBeNull();
+      } else {
+        // Defer won: start must have been refused and the slot cleared.
+        expect(results[1]!.status).toBe('rejected');
+        expect(after.priority_order).toBeNull();
+      }
+      const orders = await activeOrders();
+      expect(new Set(orders).size).toBe(orders.length);
+    });
+
+    it('positive control: start_consultation alone succeeds on the same called entry', async () => {
+      const a = await checkedIn('A');
+      await cmd(a, 'call');
+      await cmd(a, 'start_consultation');
+      expect((await row(a)).state).toBe('in_consultation');
+    });
+
+    it('never lets a session close succeed while a deferred entry is still active', async () => {
+      const a = await checkedIn('A');
+      const sessions = new SessionService(pool);
+      const results = await Promise.allSettled([
+        defer(a),
+        sessions.command(scope, ids.session, {
+          command: 'close',
+          idempotencyKey: key(),
+          correlationId: 'qd-close',
+        }),
+      ]);
+      expect(results[0]!.status).toBe('fulfilled');
+      expect(results[1]!.status).toBe('rejected');
+      expect((await row(a)).state).toBe('checked_in');
+      const status = (
+        await pool.query<{ status: string }>(
+          'SELECT status FROM consultation_sessions WHERE id=$1',
+          [ids.session],
+        )
+      ).rows[0]!.status;
+      expect(status).toBe('open');
+    });
+
+    it('applies two concurrent same-key defers exactly once', async () => {
+      const a = await checkedIn('A');
+      await checkedIn('B');
+      const v = await versionOf();
+      const results = await Promise.allSettled([
+        defer(a, { idempotencyKey: 'qd-race-same' }),
+        defer(a, { idempotencyKey: 'qd-race-same' }),
+      ]);
+      const ok = results.filter(
+        (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof defer>>> =>
+          r.status === 'fulfilled',
+      );
+      expect(ok.length).toBeGreaterThanOrEqual(1);
+      if (ok.length === 2) expect(ok[0]!.value).toEqual(ok[1]!.value);
+      expect(await versionOf()).toBe(v + 1);
+      expect(
+        (
+          await pool.query(
+            `SELECT 1 FROM audit_events WHERE entity_id=$1 AND action='queue_entry.defer'`,
+            [a],
+          )
+        ).rowCount,
+      ).toBe(1);
+    });
+
+    it('gives concurrent defers of different entries unique tails', async () => {
+      const a = await checkedIn('A');
+      const b = await checkedIn('B');
+      const c = await checkedIn('C');
+      const results = await Promise.allSettled([defer(a), defer(b)]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const orders = await activeOrders();
+      expect(orders).toHaveLength(3);
+      expect(new Set(orders).size).toBe(3);
+      // C was never deferred so it must now precede both deferred entries.
+      const co = Number((await row(c)).eligibility_order);
+      expect(co).toBeLessThan(Number((await row(a)).eligibility_order));
+      expect(co).toBeLessThan(Number((await row(b)).eligibility_order));
+    });
+  });
+
   describe('refusals leave the entry untouched', () => {
     it('positive control: the same setup defers when nothing is wrong', async () => {
       const a = await checkedIn('A');
