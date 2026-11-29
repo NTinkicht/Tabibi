@@ -35,3 +35,17 @@ export async function consumeSignInBudget(
   );
   return result.rows[0]?.allowed === true;
 }
+
+/**
+ * Budget for an authenticated actor behind a deployment-wide ingress bucket.
+ * The actor bucket is consumed first and the shared ingress bucket only when
+ * the actor is still within budget, so one throttled account cannot keep
+ * draining capacity that every other account on the route shares.
+ */
+export async function consumeActorThenIngress(
+  actor: { key: string; limit: number },
+  ingress: { key: string; limit: number },
+): Promise<boolean> {
+  if (!(await consumeSignInBudget(actor.key, actor.limit))) return false;
+  return consumeSignInBudget(ingress.key, ingress.limit);
+}
