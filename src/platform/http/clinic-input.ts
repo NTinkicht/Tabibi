@@ -25,6 +25,7 @@ export const updateClinicSchema = z
       .optional(),
     commune: z.string().trim().min(1).max(100).nullable().optional(),
     addressLine: z.string().trim().min(1).max(200).nullable().optional(),
+    queueDeferEnabled: z.boolean().optional(),
   })
   .strict()
   .refine(
@@ -32,7 +33,8 @@ export const updateClinicSchema = z
       u.name !== undefined ||
       u.timezone !== undefined ||
       u.defaultLocale !== undefined ||
-      u.wilayaCode !== undefined,
+      u.wilayaCode !== undefined ||
+      u.queueDeferEnabled !== undefined,
     { message: 'at least one setting must be provided' },
   )
   .refine(

@@ -27,6 +27,7 @@ const CLINIC_KEYS = [
   'enabledLocales',
   'id',
   'name',
+  'queueDeferEnabled',
   'status',
   'timezone',
   'wilayaCode',
@@ -147,6 +148,7 @@ describe('clinic settings HTTP API (#665)', () => {
         wilayaCode: null,
         commune: null,
         addressLine: null,
+        queueDeferEnabled: false,
       });
       expect(JSON.stringify(json)).not.toContain('cs-clinic');
     },
@@ -299,6 +301,7 @@ describe('clinic location over the settings API (#686)', () => {
       defaultLocale: 'ar',
       enabledLocales: ['ar', 'fr'],
       status: 'active',
+      queueDeferEnabled: false,
       ...LOCATION,
     });
     expect(await storedClinic()).toEqual({
