@@ -167,7 +167,8 @@ test.describe('waiting-room TV display', () => {
   }) => {
     const ctx = await seed(pool);
     await page.clock.install();
-    await page.goto(`/waiting-room/${ctx.clinicId}/${ctx.sessionId}`);
+    // Register the route BEFORE navigation so the first fetch cannot race the
+    // mock (a late route made this test flaky in CI).
     await page.route(
       `**/api/public/clinics/${ctx.clinicId}/sessions/${ctx.sessionId}/waiting-room`,
       (route) =>
@@ -182,8 +183,15 @@ test.describe('waiting-room TV display', () => {
           },
         }),
     );
-    await page.clock.runFor(16_000);
-    await expect(page.getByTestId('tv-lead')).toHaveText('Z-002');
+    await page.goto(`/waiting-room/${ctx.clinicId}/${ctx.sessionId}`);
+    // Poll timers are only registered after hydration; advancing the fake clock
+    // earlier is a no-op, so keep advancing until the first poll has landed.
+    await expect(async () => {
+      await page.clock.runFor(16_000);
+      await expect(page.getByTestId('tv-lead')).toHaveText('Z-002', {
+        timeout: 500,
+      });
+    }).toPass({ timeout: 15_000 });
     await expect(page.locator('.tv-other')).toHaveText(['Z-001']);
   });
 
