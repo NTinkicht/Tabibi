@@ -7,6 +7,8 @@ import {
   PatientBookingService,
 } from '@/modules/patient-booking';
 import { PatientVisitHistoryService } from '@/modules/patient-visit-history';
+import { PatientVisitRescheduleService } from '@/modules/patient-visit-history/reschedule';
+import { PatientVisitRescheduleOptionsService } from '@/modules/patient-visit-history/reschedule-options';
 import { PublicAvailabilitySelectionService } from '@/modules/public-availability-selection';
 
 // TAB-P1-03 slice (#1041): a signed-in account books for itself or an owned
@@ -252,6 +254,44 @@ describe('patient account booking', () => {
       ),
     );
     expect(raced.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  });
+
+  it('does not reschedule a dependent into a session the same dependent already occupies', async () => {
+    const a = await account();
+    const dep = await dependent(a.id);
+    const s1 = await seed('2099-03-01T08:00:00.000Z');
+    const s2 = await seed('2099-03-02T08:00:00.000Z', s1);
+    const s3 = await seed('2099-03-03T08:00:00.000Z', s1);
+    const first = await service.book(
+      req(a, s1.reference, { dependentId: dep, idempotencyKey: 'a' }),
+    );
+    await service.book(
+      req(a, s2.reference, { dependentId: dep, idempotencyKey: 'b' }),
+    );
+    const options = await new PatientVisitRescheduleOptionsService(pool).list(
+      a.id,
+      first.appointmentId,
+    );
+    const offered = JSON.stringify(options);
+    expect(offered).not.toContain(s2.sessionId);
+    // Positive control: the free session is offered and accepted.
+    expect(offered).toContain(s3.sessionId);
+    const rescheduler = new PatientVisitRescheduleService(pool);
+    await expect(
+      rescheduler.reschedule(a.id, first.appointmentId, s2.sessionId),
+    ).rejects.toThrow();
+    const moved = await rescheduler.reschedule(
+      a.id,
+      first.appointmentId,
+      s3.sessionId,
+    );
+    expect(moved.appointmentId).toBe(first.appointmentId);
+    const active = await pool.query(
+      `SELECT count(*)::int AS n FROM appointments
+        WHERE dependent_id = $1 AND session_id = $2 AND status <> 'cancelled'`,
+      [dep, s2.sessionId],
+    );
+    expect(active.rows[0].n).toBe(1);
   });
 
   it('replays an exact retry and rejects the same key for a different request', async () => {

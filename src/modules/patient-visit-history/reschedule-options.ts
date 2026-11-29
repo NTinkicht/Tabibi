@@ -36,11 +36,12 @@ export class PatientVisitRescheduleOptionsService {
       clinic_id: string;
       doctor_id: string;
       patient_id: string;
+      dependent_id: string | null;
       session_id: string;
       appointment_status: string;
       queue_state: string;
     }>(
-      `SELECT appt.clinic_id, appt.doctor_id, appt.patient_id, appt.session_id,
+      `SELECT appt.clinic_id, appt.doctor_id, appt.patient_id, appt.dependent_id, appt.session_id,
               appt.status::text AS appointment_status,
               entry.state::text AS queue_state
          FROM appointments appt
@@ -85,7 +86,8 @@ export class PatientVisitRescheduleOptionsService {
             SELECT 1 FROM appointments other
              WHERE other.clinic_id = session.clinic_id
                AND other.session_id = session.id
-               AND other.patient_id = $5)
+               AND (other.patient_id = $5
+                    OR ($7::uuid IS NOT NULL AND other.dependent_id = $7::uuid)))
         ORDER BY session.starts_at, session.id
         LIMIT $6`,
       [
@@ -95,6 +97,7 @@ export class PatientVisitRescheduleOptionsService {
         row.session_id,
         row.patient_id,
         RESCHEDULE_OPTIONS_LIMIT,
+        row.dependent_id,
       ],
     );
     return {
