@@ -389,7 +389,8 @@ describe('committed migration chain', () => {
            'schedule_template',
            'consultation_session',
            'queue_entry',
-           'appointment'
+           'appointment',
+           'staff_invite'
          )) NOT VALID`,
     );
     let writerInTransaction = false;
