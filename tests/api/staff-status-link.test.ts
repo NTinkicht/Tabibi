@@ -157,6 +157,32 @@ describe('POST status-link (receptionist-assisted guest link)', () => {
     },
   );
 
+  it('does not consume the shared ingress budget once the actor budget is exhausted', async () => {
+    consume.mockImplementation(
+      async (key: string) =>
+        !String(key).startsWith('staff-status-link:actor:'),
+    );
+    const response = await call();
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('900');
+    expect(await response.json()).toMatchObject({ error: 'rate_limited' });
+    const keys = consume.mock.calls.map((c) => String(c[0]));
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^staff-status-link:actor:/);
+    expect(keys).not.toContain('staff-status-link:ingress');
+    // Positive control: an in-budget request consumes both buckets.
+    consume.mockReset();
+    consume.mockResolvedValue(true);
+    issue.mockResolvedValue({
+      exchangeId: EXCHANGE,
+      expiresAt: new Date('2026-11-02T10:10:00Z'),
+    });
+    expect((await call()).status).toBe(201);
+    expect(consume.mock.calls.map((c) => String(c[0]))).toContain(
+      'staff-status-link:ingress',
+    );
+  });
+
   it('does not consume any budget for unauthenticated or cross-site callers', async () => {
     scopeFor.mockRejectedValue(new StaffAuthenticationError());
     expect((await call()).status).toBe(401);

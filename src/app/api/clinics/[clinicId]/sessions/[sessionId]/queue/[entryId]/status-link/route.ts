@@ -47,15 +47,15 @@ export async function POST(
       await context.params,
     );
     const scope = await authenticatedClinicScope(request, clinicId);
-    const withinSource = await consumeSignInBudget(
-      INGRESS_BUCKET,
-      INGRESS_LIMIT,
-    );
+    // Actor budget first: a throttled account must be refused before it can
+    // consume any of the deployment-wide ingress budget shared by all clinics.
     const withinActor = await consumeSignInBudget(
       `staff-status-link:actor:${keyDigest(scope.actorUserId)}`,
       ACTOR_LIMIT,
     );
-    if (!withinSource || !withinActor) {
+    const withinSource =
+      withinActor && (await consumeSignInBudget(INGRESS_BUCKET, INGRESS_LIMIT));
+    if (!withinActor || !withinSource) {
       rateLimited = true;
       return { status: 429, body: { error: 'rate_limited', requestId } };
     }

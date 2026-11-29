@@ -160,6 +160,19 @@ describe('receptionist status-link route against the database', () => {
       (await pool.query('SELECT 1 FROM guest_exchange_ids')).rowCount,
     ).toBe(before);
 
+    // Throttled-actor requests must not drain the shared ingress bucket.
+    const ingressCount = async () =>
+      Number(
+        (
+          await pool.query<{ request_count: number }>(
+            `SELECT request_count FROM staff_sign_in_rate_limit_buckets WHERE bucket_key='staff-status-link:ingress'`,
+          )
+        ).rows[0]?.request_count ?? 0,
+      );
+    // 30 in-budget calls consumed 30 ingress slots (positive control); the
+    // two refused calls (31st and 32nd) must have consumed none.
+    expect(await ingressCount()).toBe(30);
+
     const second = randomUUID();
     await pool.query(
       `INSERT INTO users(id,auth_subject,display_name) VALUES ($1,'sl-rec-2','Reception 2')`,
