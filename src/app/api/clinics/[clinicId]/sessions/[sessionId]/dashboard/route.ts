@@ -20,13 +20,19 @@ export async function GET(
     const dashboard = await new ReceptionistDashboardService(
       getPool(),
     ).getSnapshot(scope, sessionId);
-    const clinic = await getPool().query<{ timezone: string }>(
-      'SELECT timezone FROM clinics WHERE id = $1',
-      [scope.clinicId],
-    );
+    const clinic = await getPool().query<{
+      timezone: string;
+      queue_defer_enabled: boolean;
+    }>('SELECT timezone, queue_defer_enabled FROM clinics WHERE id = $1', [
+      scope.clinicId,
+    ]);
     return {
       status: 200,
-      body: { ...dashboard, timezone: clinic.rows[0]?.timezone ?? 'UTC' },
+      body: {
+        ...dashboard,
+        timezone: clinic.rows[0]?.timezone ?? 'UTC',
+        deferEnabled: clinic.rows[0]?.queue_defer_enabled === true,
+      },
     };
   });
 }

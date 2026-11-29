@@ -35,7 +35,7 @@ export interface ConsoleRowActions {
   primary: QueueCommand | null;
   primaryDisabled: boolean;
   /** Commands offered in the reason-gated panel. */
-  panel: ReadonlyArray<'prioritise' | 'no_show' | 'cancel'>;
+  panel: ReadonlyArray<'prioritise' | 'defer' | 'no_show' | 'cancel'>;
 }
 
 export interface ConsoleRow {
@@ -68,13 +68,22 @@ function commandAllowed(status: SessionStatus, command: QueueCommand): boolean {
 function rowActions(
   entry: ConsoleEntry,
   status: SessionStatus,
+  deferEnabled: boolean,
 ): ConsoleRowActions {
-  const panel: Array<'prioritise' | 'no_show' | 'cancel'> = [];
+  const panel: Array<'prioritise' | 'defer' | 'no_show' | 'cancel'> = [];
   if (
     (entry.state === 'waiting' || entry.state === 'checked_in') &&
     entry.priorityOrder === null
   )
     panel.push('prioritise');
+  // Defer (queue-defer/v1): only for an arrived or called entry of an open
+  // session, and only when the clinic enabled the policy. The server re-checks.
+  if (
+    deferEnabled &&
+    status === 'open' &&
+    (entry.state === 'checked_in' || entry.state === 'called')
+  )
+    panel.push('defer');
   if (sourceAllows('no_show', entry.state)) panel.push('no_show');
   if (sourceAllows('cancel', entry.state)) panel.push('cancel');
   let primary: QueueCommand | null = null;
@@ -94,7 +103,9 @@ function rowActions(
 export function buildConsoleView(
   entries: readonly ConsoleEntry[],
   status: SessionStatus,
+  options: { deferEnabled?: boolean } = {},
 ): ConsoleView {
+  const deferEnabled = options.deferEnabled === true;
   const ordered = orderQueueForDisplay(entries);
   const nextCallable = selectNextCallableEntry(entries) as ConsoleEntry | null;
   const toRow = (entry: ConsoleEntry, position: number | null): ConsoleRow => ({
@@ -102,7 +113,7 @@ export function buildConsoleView(
     position,
     isNext: nextCallable !== null && nextCallable.id === entry.id,
     isPriority: entry.priorityOrder !== null,
-    actions: rowActions(entry, status),
+    actions: rowActions(entry, status, deferEnabled),
   });
   const serving = ordered
     .filter((e) => e.state === 'in_consultation' || e.state === 'called')

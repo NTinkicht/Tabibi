@@ -127,6 +127,57 @@ describe('reception console view model', () => {
     expect(panel('i')).toEqual([]);
   });
 
+  it('offers defer only for checked_in/called entries of an open session when the clinic enabled it', () => {
+    const entries = [
+      entry({ id: 'w', state: 'waiting', eligibilityOrder: null }),
+      entry({ id: 'k', state: 'checked_in' }),
+      entry({ id: 'c', state: 'called' }),
+      entry({ id: 'i', state: 'in_consultation' }),
+    ];
+    const rows = (status: 'open' | 'paused', deferEnabled?: boolean) => {
+      const v = buildConsoleView(
+        entries,
+        status,
+        deferEnabled === undefined ? undefined : { deferEnabled },
+      );
+      return Object.fromEntries(
+        [...v.serving, ...v.queue].map((r) => [
+          r.entry.id,
+          r.actions.panel.includes('defer'),
+        ]),
+      );
+    };
+    // Positive control: enabled + open offers defer exactly where eligible.
+    expect(rows('open', true)).toEqual({
+      w: false,
+      k: true,
+      c: true,
+      i: false,
+    });
+    // Refused for the policy reason: disabled (and the default) never offers it.
+    expect(rows('open', false)).toEqual({
+      w: false,
+      k: false,
+      c: false,
+      i: false,
+    });
+    expect(rows('open')).toEqual({ w: false, k: false, c: false, i: false });
+    // Refused for the session reason: a paused session never offers it.
+    expect(rows('paused', true)).toEqual({
+      w: false,
+      k: false,
+      c: false,
+      i: false,
+    });
+  });
+
+  it('labels defer in Arabic and French', () => {
+    expect(receptionistCopy.fr.defer).toBe('Reporter');
+    expect(receptionistCopy.ar.defer).toBe('تأجيل');
+    expect(receptionistCopy.fr.deferred).not.toBe('');
+    expect(receptionistCopy.ar.deferred).not.toBe('');
+  });
+
   it('does not mutate its input', () => {
     const input = [
       entry({ eligibilityOrder: 2 }),
