@@ -1113,3 +1113,5 @@ export function publicQueueEntry(entry: StaffWaitingEntry) {
     publicDisplayLabel: entry.publicDisplayLabel,
   };
 }
+
+export { QueueDeferService, type QueueDeferInput } from '@/modules/queue/defer';
