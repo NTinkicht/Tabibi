@@ -388,6 +388,20 @@ describe('queue defer service', () => {
   });
 
   describe('linked appointment and lifecycle races', () => {
+    // Appointment-sourced entry so the production sync trigger
+    // (synchronize_appointment_from_queue_state) is exercised: the appointment
+    // starts confirmed and the check_in/call transitions drive its status.
+    async function appointmentEntry(name: string) {
+      const entryId = await walkIn(name);
+      await pool.query(
+        `UPDATE queue_entries SET source='appointment' WHERE id=$1`,
+        [entryId],
+      );
+      const appointment = await linkAppointment(entryId);
+      await cmd(entryId, 'check_in');
+      expect((await appointmentOf(appointment)).status).toBe('checked_in');
+      return { entryId, appointment };
+    }
     async function linkAppointment(entryId: string) {
       const patient = (
         await pool.query<{ patient_id: string }>(
@@ -400,7 +414,7 @@ describe('queue defer service', () => {
         `INSERT INTO appointments
            (id,clinic_id,doctor_id,session_id,patient_id,queue_entry_id,status,
             scheduled_start_at,scheduled_end_at,preferred_locale)
-         VALUES($1,$2,$3,$4,$5,$6,'checked_in','2026-09-18 10:00Z',
+         VALUES($1,$2,$3,$4,$5,$6,'confirmed','2026-09-18 10:00Z',
                 '2026-09-18 10:20Z','fr')`,
         [appointment, ids.clinic, ids.doctor, ids.session, patient, entryId],
       );
@@ -415,10 +429,8 @@ describe('queue defer service', () => {
       ).rows[0]!;
 
     it('keeps the linked appointment checked_in for checked_in and called entries', async () => {
-      const a = await checkedIn('A');
-      const b = await checkedIn('B');
-      const apptA = await linkAppointment(a);
-      const apptB = await linkAppointment(b);
+      const { entryId: a, appointment: apptA } = await appointmentEntry('A');
+      const { entryId: b, appointment: apptB } = await appointmentEntry('B');
       await defer(a);
       await cmd(b, 'call');
       expect((await row(b)).state).toBe('called');
