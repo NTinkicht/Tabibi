@@ -4,7 +4,7 @@ import { operationalJson } from '@/platform/http/operational-response';
 import { authenticatedPatient } from '@/platform/http/patient-auth';
 import {
   SIGN_IN_RATE_WINDOW_SECONDS,
-  consumeSignInBudget,
+  consumeActorThenIngress,
   keyDigest,
 } from '@/platform/http/sign-in-rate-limit';
 import { requireSameOrigin } from '@/platform/http/staff-auth';
@@ -26,15 +26,15 @@ export async function POST(
   const response = await operationalJson(request, async () => {
     const patient = await authenticatedPatient(request);
     requireSameOrigin(request);
-    const withinSource = await consumeSignInBudget(
-      INGRESS_BUCKET,
-      INGRESS_LIMIT,
+    // Account first: a throttled account must not drain the shared ingress budget.
+    const withinBudget = await consumeActorThenIngress(
+      {
+        key: `patient-visit-cancel:account:${keyDigest(patient.userId)}`,
+        limit: ACCOUNT_LIMIT,
+      },
+      { key: INGRESS_BUCKET, limit: INGRESS_LIMIT },
     );
-    const withinAccount = await consumeSignInBudget(
-      `patient-visit-cancel:account:${keyDigest(patient.userId)}`,
-      ACCOUNT_LIMIT,
-    );
-    if (!withinSource || !withinAccount) {
+    if (!withinBudget) {
       rateLimited = true;
       return { status: 429, body: { error: 'rate_limited' } };
     }
