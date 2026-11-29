@@ -108,7 +108,17 @@ describe('SSE fan-out capacity model', () => {
       join(ROOT, 'src/platform/database/pool.ts'),
       'utf8',
     );
-    expect(pool).toMatch(/\n {4}max: 10,/);
+    // Anchor on the shared pool (the one labelled 'shared'), not the separate
+    // public-discovery pool, and do not depend on indentation.
+    const sharedPool =
+      /\bpool \?\?= withIdleErrorHandler\(\s*new Pool\(\{[^}]*?\bmax: (\d+),[^}]*\}\),\s*'shared'/;
+    expect(pool.match(sharedPool)?.[1]).toBe('10');
+    // Positive control: a different shared max or a pool labelled otherwise is not accepted.
+    expect(
+      pool
+        .replace(/(\bmax: )10,(?=[^}]*\}\),\s*'shared')/, '$120,')
+        .match(sharedPool)?.[1],
+    ).toBe('20');
     expect(markdown).toContain('`max: 10`');
   });
 
