@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..', '..');
-const DOC = 'docs/release/sse-fanout-capacity.md';
+const DOC = 'docs/operations/sse-fanout-capacity.md';
 
 interface RouteConstants {
   tickSeconds: number;
