@@ -224,6 +224,36 @@ describe('patient account booking', () => {
     expect(rows.rows).toEqual([{ preferred_locale: 'ar' }]);
   });
 
+  it('refuses a second booking of the same dependent for the same session', async () => {
+    const a = await account();
+    const dep = await dependent(a.id);
+    const other = await dependent(a.id);
+    const s = await seed();
+    // Positive control: a different dependent in the same session is accepted.
+    await service.book(
+      req(a, s.reference, { dependentId: other, idempotencyKey: 'o' }),
+    );
+    await service.book(
+      req(a, s.reference, { dependentId: dep, idempotencyKey: 'k1' }),
+    );
+    const before = await counts();
+    await expect(
+      service.book(
+        req(a, s.reference, { dependentId: dep, idempotencyKey: 'k2' }),
+      ),
+    ).rejects.toBeInstanceOf(PatientBookingRejectedError);
+    expect(await counts()).toEqual(before);
+    const dep2 = await dependent(a.id);
+    const raced = await Promise.allSettled(
+      ['r1', 'r2', 'r3'].map((k) =>
+        service.book(
+          req(a, s.reference, { dependentId: dep2, idempotencyKey: k }),
+        ),
+      ),
+    );
+    expect(raced.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  });
+
   it('replays an exact retry and rejects the same key for a different request', async () => {
     const s = await seed();
     const a = await account();

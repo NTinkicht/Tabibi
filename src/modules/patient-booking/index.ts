@@ -152,6 +152,16 @@ export class PatientBookingService {
         // booking locale. It is deliberately not account-linked: ownership is
         // proved through appointments.dependent_id, and the account holder's
         // own record is never reused for another person.
+        // Each dependent booking has a fresh record, so the per-patient unique
+        // constraint cannot see a duplicate. The session row is locked above,
+        // which serializes this subject-level check against concurrent bookings.
+        const duplicate = await client.query(
+          `SELECT 1 FROM appointments
+            WHERE clinic_id = $1 AND session_id = $2 AND dependent_id = $3
+            LIMIT 1`,
+          [selection.clinicId, selection.sessionId, dependentId],
+        );
+        if (duplicate.rowCount !== 0) throw new PatientBookingRejectedError();
         patientId = randomUUID();
         const created = await client.query(
           `INSERT INTO patient_operational_records
