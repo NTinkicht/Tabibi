@@ -75,7 +75,12 @@ beforeEach(async () => {
     [ids.session, ids.closed, ids.clinic, ids.doctor],
   );
 });
-afterAll(async () => pool.end());
+afterAll(async () => {
+  // Leave no audit rows behind: migration-chain validates a probe constraint
+  // against every audit_events row.
+  await pool.query('TRUNCATE audit_events, clinics, users CASCADE');
+  await pool.end();
+});
 
 async function walkIn(name: string) {
   const item = await queue().registerWalkIn(scope, ids.session, {
