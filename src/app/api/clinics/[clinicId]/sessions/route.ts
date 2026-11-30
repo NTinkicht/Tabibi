@@ -7,6 +7,11 @@ import {
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
 import { absoluteInstantSchema } from '@/platform/http/absolute-instant';
+import {
+  SIGN_IN_RATE_WINDOW_SECONDS,
+  consumeActorThenIngress,
+  keyDigest,
+} from '@/platform/http/sign-in-rate-limit';
 
 const createSchema = z.object({
   doctorId: z.string().uuid(),
@@ -15,6 +20,20 @@ const createSchema = z.object({
   endsAt: absoluteInstantSchema,
 });
 type Context = { params: Promise<{ clinicId: string }> };
+
+// TAB-P1-07 abuse bound: actor budget first, then a shared ingress budget.
+const ACTOR_LIMIT = 60;
+const INGRESS_LIMIT = 600;
+
+function withinBudget(actorUserId: string): Promise<boolean> {
+  return consumeActorThenIngress(
+    {
+      key: `session-create:actor:${keyDigest(actorUserId)}`,
+      limit: ACTOR_LIMIT,
+    },
+    { key: 'session-create:ingress', limit: INGRESS_LIMIT },
+  );
+}
 export async function GET(
   request: Request,
   context: Context,
@@ -40,10 +59,18 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (correlationId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     requireSameOrigin(request);
     const { clinicId } = await context.params;
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (!(await withinBudget(scope.actorUserId))) {
+      rateLimited = true;
+      return {
+        status: 429,
+        body: { error: 'rate_limited', requestId: correlationId },
+      };
+    }
     const input = createSchema.parse(await request.json());
     const session = await new SessionService(getPool()).createManual(scope, {
       ...input,
@@ -52,4 +79,7 @@ export async function POST(
     });
     return { status: 201, body: { session } };
   });
+  if (rateLimited)
+    response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));
+  return response;
 }
