@@ -192,6 +192,43 @@ describe('staff invite HTTP API (G-18)', () => {
     expect(open.rowCount).toBe(1);
   });
 
+  it('budgets creation per actor: the 21st create is refused and writes nothing', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i += 1)
+      statuses.push(
+        (
+          await create(subjects.adminA, {
+            email: `budget-${i}@x.example`,
+            role: 'receptionist',
+          })
+        ).status,
+      );
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(201));
+    expect(statuses[20]).toBe(429);
+    const refused = await create(subjects.adminA, {
+      email: 'budget-after@x.example',
+      role: 'receptionist',
+    });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('900');
+    expect(await refused.json()).toMatchObject({ error: 'rate_limited' });
+    const rows = await pool.query(
+      `SELECT count(*)::int AS n FROM staff_invites`,
+    );
+    expect(rows.rows[0].n).toBe(20);
+    // Another clinic admin keeps their own budget, and listing is not budgeted.
+    expect(
+      (
+        await create(
+          subjects.adminB,
+          { email: 'budget-b@x.example', role: 'doctor' },
+          ids.clinicB,
+        )
+      ).status,
+    ).toBe(201);
+    expect((await list(subjects.adminA)).status).toBe(200);
+  });
+
   it('creates once with a no-store token, refuses duplicates and bad input, and lists without secrets', async () => {
     const response = await create(subjects.adminA, {
       email: ' Doc@X.example ',
