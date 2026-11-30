@@ -25,6 +25,12 @@ vi.mock('@/platform/http/staff-auth', async (importOriginal) => {
   };
 });
 vi.mock('@/platform/database/pool', () => ({ getPool: () => ({}) }));
+vi.mock('@/platform/http/sign-in-rate-limit', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/platform/http/sign-in-rate-limit')
+  >()),
+  consumeActorThenIngress: async () => true,
+}));
 
 import { POST } from '@/app/api/clinics/[clinicId]/sessions/route';
 
