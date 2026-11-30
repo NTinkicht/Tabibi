@@ -6,6 +6,13 @@ const consume = vi.fn();
 vi.mock('@/platform/http/sign-in-rate-limit', async (original) => ({
   ...(await original<typeof import('@/platform/http/sign-in-rate-limit')>()),
   consumeSignInBudget: (...args: unknown[]) => consume(...args),
+  // Same actor-then-ingress ordering as the real helper, over the mocked bucket.
+  consumeActorThenIngress: async (
+    actor: { key: string; limit: number },
+    ingress: { key: string; limit: number },
+  ) =>
+    (await consume(actor.key, actor.limit)) &&
+    (await consume(ingress.key, ingress.limit)),
 }));
 vi.mock('@/modules/identity/staff-invites', async (original) => ({
   ...(await original<typeof import('@/modules/identity/staff-invites')>()),
@@ -76,6 +83,24 @@ describe('POST staff-invites budget (TAB-P1-07)', () => {
       expect(create).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('does not consume the shared ingress budget once the actor is exhausted', async () => {
+    consume.mockImplementation(
+      async (key: string) =>
+        !String(key).startsWith('staff-invite-create:actor:'),
+    );
+    expect((await call()).status).toBe(429);
+    const keys = consume.mock.calls.map(([key]) => String(key));
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^staff-invite-create:actor:/);
+    // Positive control: a within-budget actor does reach the ingress bucket.
+    consume.mockReset();
+    consume.mockResolvedValue(true);
+    expect((await call()).status).toBe(201);
+    expect(consume.mock.calls.map(([key]) => String(key))).toContain(
+      'staff-invite-create:ingress',
+    );
+  });
 
   it('uses the documented per-actor and ingress limits', async () => {
     await call();

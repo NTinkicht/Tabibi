@@ -9,7 +9,7 @@ import { operationalJson } from '@/platform/http/operational-response';
 import { clinicIdSchema } from '@/platform/http/scheduling-input';
 import {
   SIGN_IN_RATE_WINDOW_SECONDS,
-  consumeSignInBudget,
+  consumeActorThenIngress,
   keyDigest,
 } from '@/platform/http/sign-in-rate-limit';
 import {
@@ -49,15 +49,15 @@ export async function POST(
     const { clinicId } = await context.params;
     const scope = await authenticatedClinicScope(request, clinicId);
     clinicIdSchema.parse(scope.clinicId);
-    const withinSource = await consumeSignInBudget(
-      INGRESS_BUCKET,
-      INGRESS_LIMIT,
+    // Actor first: a throttled account must not drain the shared ingress budget.
+    const withinBudget = await consumeActorThenIngress(
+      {
+        key: `staff-invite-create:actor:${keyDigest(scope.actorUserId)}`,
+        limit: ACTOR_LIMIT,
+      },
+      { key: INGRESS_BUCKET, limit: INGRESS_LIMIT },
     );
-    const withinActor = await consumeSignInBudget(
-      `staff-invite-create:actor:${keyDigest(scope.actorUserId)}`,
-      ACTOR_LIMIT,
-    );
-    if (!withinSource || !withinActor) {
+    if (!withinBudget) {
       rateLimited = true;
       return { status: 429, body: { error: 'rate_limited', requestId } };
     }
