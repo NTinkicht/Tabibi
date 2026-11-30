@@ -8,6 +8,11 @@ import { getPool } from '@/platform/database/pool';
 import { operationalJson } from '@/platform/http/operational-response';
 import { clinicIdSchema } from '@/platform/http/scheduling-input';
 import {
+  SIGN_IN_RATE_WINDOW_SECONDS,
+  consumeSignInBudget,
+  keyDigest,
+} from '@/platform/http/sign-in-rate-limit';
+import {
   authenticatedClinicScope,
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
@@ -22,6 +27,12 @@ const createInviteSchema = z
   })
   .strict();
 
+// TAB-P1-07 abuse bound: each call mints a credential and a row, so a staff
+// session gets a per-actor budget plus a shared ingress budget.
+const ACTOR_LIMIT = 20;
+const INGRESS_LIMIT = 200;
+const INGRESS_BUCKET = 'staff-invite-create:ingress';
+
 // G-18 (#824): a clinic_admin invites a doctor or receptionist. The token is
 // in this one response only and never logged. `cache-control: no-store` is
 // set by operationalJson on every response, success and error alike (asserted
@@ -32,11 +43,24 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async () => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (requestId) => {
     requireSameOrigin(request);
     const { clinicId } = await context.params;
     const scope = await authenticatedClinicScope(request, clinicId);
     clinicIdSchema.parse(scope.clinicId);
+    const withinSource = await consumeSignInBudget(
+      INGRESS_BUCKET,
+      INGRESS_LIMIT,
+    );
+    const withinActor = await consumeSignInBudget(
+      `staff-invite-create:actor:${keyDigest(scope.actorUserId)}`,
+      ACTOR_LIMIT,
+    );
+    if (!withinSource || !withinActor) {
+      rateLimited = true;
+      return { status: 429, body: { error: 'rate_limited', requestId } };
+    }
     const input = createInviteSchema.parse(await request.json());
     const invite = await new StaffInviteService(getPool()).create(scope, input);
     return {
@@ -50,6 +74,9 @@ export async function POST(
       },
     };
   });
+  if (rateLimited)
+    response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));
+  return response;
 }
 
 // G-18 (#824): the clinic's open invites (clinic admins only). Expired ones
