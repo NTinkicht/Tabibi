@@ -47,6 +47,7 @@ function toProfile(raw: unknown): ClinicProfile | null {
     wilayaCode: typeof c.wilayaCode === 'string' ? c.wilayaCode : null,
     commune: typeof c.commune === 'string' ? c.commune : null,
     addressLine: typeof c.addressLine === 'string' ? c.addressLine : null,
+    queueDeferEnabled: c.queueDeferEnabled === true,
   };
 }
 
@@ -264,6 +265,20 @@ export function ClinicSettingsClient({
                   ))}
                 </select>
               </div>
+              <fieldset className="cs-checks">
+                <legend>{t.deferPolicy}</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={form.queueDeferEnabled}
+                    onChange={(e) =>
+                      set({ queueDeferEnabled: e.target.checked })
+                    }
+                  />
+                  {t.deferEnable}
+                </label>
+                <p className="cs-help">{t.deferHelp}</p>
+              </fieldset>
               <Button type="submit" disabled={busy}>
                 {busy ? t.saving : t.save}
               </Button>

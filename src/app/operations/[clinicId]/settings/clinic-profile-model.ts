@@ -14,6 +14,7 @@ export type ClinicProfile = {
   wilayaCode: string | null;
   commune: string | null;
   addressLine: string | null;
+  queueDeferEnabled: boolean;
 };
 
 export type ProfileForm = {
@@ -24,6 +25,7 @@ export type ProfileForm = {
   wilayaCode: string;
   commune: string;
   addressLine: string;
+  queueDeferEnabled: boolean;
 };
 
 export type ProfileError =
@@ -46,6 +48,7 @@ export function formFromProfile(profile: ClinicProfile): ProfileForm {
     wilayaCode: profile.wilayaCode ?? '',
     commune: profile.commune ?? '',
     addressLine: profile.addressLine ?? '',
+    queueDeferEnabled: profile.queueDeferEnabled,
   };
 }
 
@@ -100,6 +103,10 @@ export function buildProfilePatch(
     body.defaultLocale = form.defaultLocale;
     body.enabledLocales = enabled;
   }
+
+  // TAB-P1-09: the clinic policy that lets reception defer a patient.
+  if (form.queueDeferEnabled !== initial.queueDeferEnabled)
+    body.queueDeferEnabled = form.queueDeferEnabled;
 
   if (Object.keys(body).length === 0) return { ok: false, error: 'unchanged' };
   return { ok: true, body };

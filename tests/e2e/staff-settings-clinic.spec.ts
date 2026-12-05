@@ -16,6 +16,7 @@ const copy = {
     commune: 'Commune',
     languages: 'Langues proposées',
     defaultLanguage: 'Langue par défaut',
+    deferEnable: 'Autoriser l’accueil à reporter un patient',
     save: 'Enregistrer',
     saved: 'Modifications enregistrées.',
     unchanged: 'Aucune modification à enregistrer.',
@@ -39,6 +40,7 @@ const copy = {
     commune: 'البلدية',
     languages: 'اللغات المعروضة',
     defaultLanguage: 'اللغة الافتراضية',
+    deferEnable: 'السماح للاستقبال بتأجيل مريض',
     save: 'حفظ',
     saved: 'تم حفظ التعديلات.',
     unchanged: 'لا توجد تعديلات للحفظ.',
@@ -186,6 +188,24 @@ for (const locale of ['fr', 'ar'] as const) {
       expect(profileCalls(calls)).toEqual([
         { method: 'PATCH', path: '', body: { name: 'Clinique Nour' } },
       ]);
+    });
+
+    test('the defer policy switch sends only queueDeferEnabled and survives the response', async ({
+      page,
+    }) => {
+      const { calls } = await setup(page);
+      await page.goto(url);
+      const box = page.getByLabel(t.deferEnable);
+      await expect(box).not.toBeChecked();
+      await box.check();
+      await page.getByRole('button', { name: t.save }).click();
+      await expect(
+        page.getByRole('status').filter({ hasText: t.saved }),
+      ).toBeVisible();
+      expect(profileCalls(calls)).toEqual([
+        { method: 'PATCH', path: '', body: { queueDeferEnabled: true } },
+      ]);
+      await expect(box).toBeChecked();
     });
 
     test('an unchanged or empty form is refused locally with focus on the summary', async ({
