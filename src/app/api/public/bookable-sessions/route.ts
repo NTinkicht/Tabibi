@@ -3,8 +3,13 @@ import { PublicAvailabilitySelectionService } from '@/modules/public-availabilit
 import { parseDiscoveryFilters } from '@/platform/http/discovery-input';
 import { getPool } from '@/platform/database/pool';
 import { observedJson } from '@/platform/http/request-context';
+import {
+  PUBLIC_BOOKABLE_SESSIONS_INGRESS_LIMIT,
+  consumePublicReadBudget,
+} from '@/platform/http/public-read-budget';
 
 const BOOKABLE_SESSIONS_DEADLINE_MS = 2_000;
+const RATE_LIMIT_RETRY_AFTER_SECONDS = '900';
 const PUBLIC_HEADERS = {
   'cache-control': 'no-store',
   'referrer-policy': 'no-referrer',
@@ -38,6 +43,7 @@ export async function GET(request: Request): Promise<Response> {
     }, BOOKABLE_SESSIONS_DEADLINE_MS);
   });
 
+  let rateLimited = false;
   try {
     const response = await observedJson(request, async (requestId) => {
       // TAB-P0-03 (#803): the discovery filters (same rules as discovery:
@@ -47,6 +53,15 @@ export async function GET(request: Request): Promise<Response> {
       const parsed = parseDiscoveryFilters(request.url);
       if (parsed === null || parsed.availableOnly !== undefined) {
         return { status: 400, body: { status: 'rejected', requestId } };
+      }
+      if (
+        !(await consumePublicReadBudget(
+          'public-bookable-sessions',
+          PUBLIC_BOOKABLE_SESSIONS_INGRESS_LIMIT,
+        ))
+      ) {
+        rateLimited = true;
+        return { status: 429, body: { status: 'rate_limited', requestId } };
       }
       const { page = 1, ...filters } = parsed;
       // Fail closed before any query when the sealing secret is unusable.
@@ -94,6 +109,9 @@ export async function GET(request: Request): Promise<Response> {
 
     for (const [name, value] of Object.entries(PUBLIC_HEADERS)) {
       response.headers.set(name, value);
+    }
+    if (rateLimited) {
+      response.headers.set('retry-after', RATE_LIMIT_RETRY_AFTER_SECONDS);
     }
     return response;
   } finally {
