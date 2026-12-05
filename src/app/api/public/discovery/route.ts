@@ -31,6 +31,9 @@ export async function GET(request: Request): Promise<Response> {
       reject(new Error('Public discovery API deadline exceeded'));
     }, DISCOVERY_DEADLINE_MS);
   });
+  // Observed by Promise.race below; this keeps an early rejection (while the
+  // budget lookup is still pending) from surfacing as an unhandled rejection.
+  deadline.catch(() => undefined);
 
   let rateLimited = false;
   try {
@@ -40,10 +43,13 @@ export async function GET(request: Request): Promise<Response> {
         return { status: 400, body: { status: 'rejected', requestId } };
       }
       if (
-        !(await consumePublicReadBudget(
-          'public-discovery',
-          PUBLIC_DISCOVERY_INGRESS_LIMIT,
-        ))
+        !(await Promise.race([
+          consumePublicReadBudget(
+            'public-discovery',
+            PUBLIC_DISCOVERY_INGRESS_LIMIT,
+          ),
+          deadline,
+        ]))
       ) {
         rateLimited = true;
         return { status: 429, body: { status: 'rate_limited', requestId } };

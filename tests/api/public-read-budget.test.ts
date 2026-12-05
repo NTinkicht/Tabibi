@@ -141,3 +141,30 @@ describe.each(cases)('public $name read budget (TAB-P0-15)', (c) => {
     expect(service).not.toHaveBeenCalled();
   });
 });
+
+describe.each(cases.filter((c) => c.name !== 'waiting room'))(
+  'public $name budget lookup deadline (TAB-P0-15)',
+  (c) => {
+    it('answers within the deadline when the budget backend hangs, with no unhandled rejection', async () => {
+      vi.useFakeTimers();
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        process.env.PUBLIC_AVAILABILITY_SELECTION_SECRET =
+          'ci-only-public-availability-selection-secret-replace-in-production';
+        service.mockReset().mockResolvedValue(c.result);
+        consume.mockReset().mockReturnValue(new Promise<boolean>(() => {}));
+        const pending = c.call();
+        await vi.advanceTimersByTimeAsync(2_500);
+        const response = await pending;
+        expect(response.status).toBe(500);
+        expect(service).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(10);
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+        vi.useRealTimers();
+      }
+    });
+  },
+);
