@@ -32,6 +32,15 @@ vi.mock('@/platform/http/staff-auth', async (importOriginal) => {
 
 vi.mock('@/platform/database/pool', () => ({ getPool: () => ({}) }));
 
+// Budgeting is covered by session-command-budget.test.ts; here it must not
+// touch the (stubbed) pool, so the budget is always available.
+vi.mock('@/platform/http/sign-in-rate-limit', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/platform/http/sign-in-rate-limit')
+  >()),
+  consumeActorThenIngress: async () => true,
+}));
+
 import { POST as commandPost } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/commands/route';
 import { POST as delayPost } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/delay/route';
 
