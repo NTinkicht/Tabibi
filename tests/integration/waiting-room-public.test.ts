@@ -157,6 +157,41 @@ describe('privacy-preserving waiting-room projection', () => {
     expect(crossClinic.entries).toEqual([]);
   });
 
+  it('returns the neutral snapshot for an inactive clinic and restores it on reactivation', async () => {
+    await new QueueService(pool).registerWalkIn(
+      scope,
+      ids.session,
+      registrationInput('Inactive Clinic Patient', 'inactive-1'),
+    );
+    await pool.query(
+      `UPDATE consultation_sessions SET status = 'paused', declared_delay_minutes = 25, delay_updated_at = now() WHERE id = $1`,
+      [ids.session],
+    );
+    const service = new WaitingRoomService(pool);
+    const active = await service.getPublicSnapshot(ids.clinic, ids.session);
+    expect(active.entries).toHaveLength(1);
+    expect(active.session).toEqual({
+      pauseStatus: 'paused',
+      declaredDelayMinutes: 25,
+    });
+
+    await pool.query(`UPDATE clinics SET status = 'inactive' WHERE id = $1`, [
+      ids.clinic,
+    ]);
+    const inactive = await service.getPublicSnapshot(ids.clinic, ids.session);
+    expect(inactive.entries).toEqual([]);
+    expect(inactive.session).toEqual({
+      pauseStatus: 'active',
+      declaredDelayMinutes: 0,
+    });
+
+    await pool.query(`UPDATE clinics SET status = 'active' WHERE id = $1`, [
+      ids.clinic,
+    ]);
+    const restored = await service.getPublicSnapshot(ids.clinic, ids.session);
+    expect(restored.entries).toHaveLength(1);
+  });
+
   it('uses a public label that is independent from the queue-entry UUID', async () => {
     const registration = await new QueueService(pool).registerWalkIn(
       scope,
