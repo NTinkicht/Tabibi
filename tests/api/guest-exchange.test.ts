@@ -9,6 +9,10 @@ vi.mock('@/modules/guest-access', () => ({
     }
   },
 }));
+const budget = vi.fn();
+vi.mock('@/platform/http/sign-in-rate-limit', () => ({
+  consumeSignInBudget: (...args: unknown[]) => budget(...args),
+}));
 vi.mock('@/platform/database/pool', () => ({ getPool: () => ({}) }));
 vi.mock('@/platform/observability/logger', () => ({
   getLogger: () => ({ error: vi.fn() }),
@@ -16,7 +20,11 @@ vi.mock('@/platform/observability/logger', () => ({
 import { GET } from '@/app/api/guest/exchange/[exchangeId]/route';
 
 describe('GET /api/guest/exchange/:exchangeId', () => {
-  beforeEach(() => consume.mockReset());
+  beforeEach(() => {
+    consume.mockReset();
+    budget.mockReset();
+    budget.mockResolvedValue(true);
+  });
   it('sets a hardened bearer cookie and redirects without credentials', async () => {
     consume.mockResolvedValue({
       bearer: 'raw-bearer-secret',
@@ -53,6 +61,51 @@ describe('GET /api/guest/exchange/:exchangeId', () => {
     expect(response.headers.get('set-cookie')).toBeNull();
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it('returns 429 without consuming or setting a cookie when the ingress budget is exhausted', async () => {
+    consume.mockResolvedValue({
+      bearer: 'raw-bearer-secret',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const call = () =>
+      GET(new Request('https://tabibi.test/api/guest/exchange/raw'), {
+        params: Promise.resolve({ exchangeId: 'x'.repeat(43) }),
+      });
+    budget.mockResolvedValue(false);
+    const limited = await call();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBe('900');
+    expect(limited.headers.get('set-cookie')).toBeNull();
+    expect(limited.headers.get('cache-control')).toBe('no-store');
+    expect(limited.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(await limited.text()).toBe('Guest access exchange rate limited');
+    expect(consume).not.toHaveBeenCalled();
+    expect(budget).toHaveBeenCalledWith('guest-exchange:ingress', 1200);
+    // Positive control: with budget the same request is consumed and redirected.
+    budget.mockResolvedValue(true);
+    expect((await call()).status).toBe(303);
+    expect(consume).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not spend budget on malformed identifiers', async () => {
+    const response = await GET(
+      new Request('https://tabibi.test/api/guest/exchange/raw'),
+      { params: Promise.resolve({ exchangeId: 'short' }) },
+    );
+    expect(response.status).toBe(400);
+    expect(budget).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the budget store errors', async () => {
+    budget.mockRejectedValue(new Error('db down'));
+    const response = await GET(
+      new Request('https://tabibi.test/api/guest/exchange/raw'),
+      { params: Promise.resolve({ exchangeId: 'x'.repeat(43) }) },
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get('set-cookie')).toBeNull();
     expect(consume).not.toHaveBeenCalled();
   });
 });
