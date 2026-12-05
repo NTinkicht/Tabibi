@@ -6,6 +6,11 @@ import {
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
+import {
+  consumeQueueEntryBudget,
+  rateLimitedResponse,
+  withRetryAfter,
+} from '@/platform/http/queue-entry-budget';
 
 const paramsSchema = z.object({
   clinicId: z.string().uuid(),
@@ -42,10 +47,15 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (correlationId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     requireSameOrigin(request);
     const { clinicId, sessionId } = paramsSchema.parse(await context.params);
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (!(await consumeQueueEntryBudget('queue-register', scope.actorUserId))) {
+      rateLimited = true;
+      return rateLimitedResponse(correlationId);
+    }
     const input = registrationSchema.parse(await request.json());
     const registration = await new QueueService(getPool()).registerWalkIn(
       scope,
@@ -58,4 +68,5 @@ export async function POST(
     );
     return { status: 201, body: { registration } };
   });
+  return rateLimited ? withRetryAfter(response) : response;
 }
