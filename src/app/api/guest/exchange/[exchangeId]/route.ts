@@ -4,6 +4,7 @@ import {
   GuestAccessService,
 } from '@/modules/guest-access';
 import { getPool } from '@/platform/database/pool';
+import { consumeSignInBudget } from '@/platform/http/sign-in-rate-limit';
 import { getLogger } from '@/platform/observability/logger';
 
 const paramsSchema = z.object({ exchangeId: z.string().min(40).max(128) });
@@ -14,6 +15,13 @@ const SECURITY_HEADERS = {
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
 };
 
+// TAB-P0-15 abuse bound: a deployment-wide ingress bucket (caller-controlled
+// forwarding headers are not trusted) taken before any database consumption.
+// A patient follows their link once, so the ceiling leaves wide headroom.
+export const GUEST_EXCHANGE_INGRESS_LIMIT = 1200;
+const INGRESS_BUCKET = 'guest-exchange:ingress';
+const RATE_LIMIT_RETRY_AFTER_SECONDS = '900';
+
 type Context = { params: Promise<{ exchangeId: string }> };
 
 export async function GET(
@@ -22,6 +30,16 @@ export async function GET(
 ): Promise<Response> {
   try {
     const { exchangeId } = paramsSchema.parse(await context.params);
+    if (
+      !(await consumeSignInBudget(INGRESS_BUCKET, GUEST_EXCHANGE_INGRESS_LIMIT))
+    )
+      return new Response('Guest access exchange rate limited', {
+        status: 429,
+        headers: {
+          ...SECURITY_HEADERS,
+          'retry-after': RATE_LIMIT_RETRY_AFTER_SECONDS,
+        },
+      });
     const result = await new GuestAccessService(getPool()).consume(exchangeId);
     const maxAge = Math.max(
       0,
