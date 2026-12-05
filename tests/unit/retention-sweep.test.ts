@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   guestRate: vi.fn(),
   push: vi.fn(),
   checkIn: vi.fn(),
+  queueReceipt: vi.fn(),
+}));
+vi.mock('@/modules/queue/receipt-retention', () => ({
+  purgeExpiredQueueCommandReceipts: mocks.queueReceipt,
 }));
 vi.mock('@/modules/public-guest-booking-check-in/retention', () => ({
   purgeExpiredGuestCheckInOperations: mocks.checkIn,
@@ -57,6 +61,7 @@ beforeEach(() => {
   mocks.guestRate.mockReset().mockResolvedValue(10);
   mocks.push.mockReset().mockResolvedValue(11);
   mocks.checkIn.mockReset().mockResolvedValue(12);
+  mocks.queueReceipt.mockReset().mockResolvedValue(14);
 });
 
 describe('runRetentionSweep', () => {
@@ -72,6 +77,7 @@ describe('runRetentionSweep', () => {
       mocks.guestRate,
       mocks.push,
       mocks.checkIn,
+      mocks.queueReceipt,
     ])
       expect(fn).toHaveBeenCalledWith(pool, NOW);
     expect(result).toEqual({
@@ -85,6 +91,7 @@ describe('runRetentionSweep', () => {
         visit_inbox: 9,
         push_binding: 11,
         guest_check_in_operation: 12,
+        queue_command_receipt: 14,
       },
       failed: [],
     });
@@ -103,6 +110,7 @@ describe('runRetentionSweep', () => {
       visit_inbox: 9,
       push_binding: 11,
       guest_check_in_operation: 12,
+      queue_command_receipt: 14,
     });
     expect(JSON.stringify(result)).not.toContain('secret-row-detail');
     expect(mocks.guest).toHaveBeenCalledTimes(1);
@@ -160,5 +168,15 @@ describe('runRetentionSweep guest check-in operations', () => {
     expect(result.failed).toEqual(['guest_check_in_operation']);
     expect(result.deleted.push_binding).toBe(11);
     expect(JSON.stringify(result)).not.toContain('operation-id-detail');
+  });
+});
+
+describe('runRetentionSweep queue command receipts', () => {
+  it('reports a failing receipt purge by name without stopping other tasks or leaking rows', async () => {
+    mocks.queueReceipt.mockRejectedValue(new Error('Private Patient Name'));
+    const result = await runRetentionSweep(pool, NOW);
+    expect(result.failed).toEqual(['queue_command_receipt']);
+    expect(result.deleted.guest_check_in_operation).toBe(12);
+    expect(JSON.stringify(result)).not.toContain('Private Patient Name');
   });
 });
