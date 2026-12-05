@@ -13,6 +13,9 @@ vi.mock('@/modules/clinic', () => ({
 }));
 
 vi.mock('@/platform/database/pool', () => ({ getPool: () => ({}) }));
+vi.mock('@/platform/http/sign-in-rate-limit', () => ({
+  consumeSignInBudget: async () => true,
+}));
 vi.mock('@/platform/observability/logger', () => ({
   getLogger: () => ({ info: vi.fn(), error: vi.fn() }),
 }));
