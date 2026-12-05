@@ -6,6 +6,7 @@ import {
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
+import { consumeSessionReadBudget } from '@/platform/http/session-read-budget';
 import {
   consumeQueueEntryBudget,
   rateLimitedResponse,
@@ -32,15 +33,23 @@ export async function GET(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async () => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     const { clinicId, sessionId } = paramsSchema.parse(await context.params);
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (
+      !(await consumeSessionReadBudget('session-queue-read', scope.actorUserId))
+    ) {
+      rateLimited = true;
+      return rateLimitedResponse(correlationId);
+    }
     const snapshot = await new QueueService(getPool()).listOperational(
       scope,
       sessionId,
     );
     return { status: 200, body: snapshot };
   });
+  return rateLimited ? withRetryAfter(response) : response;
 }
 
 export async function POST(
