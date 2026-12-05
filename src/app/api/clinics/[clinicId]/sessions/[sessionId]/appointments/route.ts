@@ -6,6 +6,11 @@ import {
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
+import {
+  consumeQueueEntryBudget,
+  rateLimitedResponse,
+  withRetryAfter,
+} from '@/platform/http/queue-entry-budget';
 import { absoluteInstantSchema } from '@/platform/http/absolute-instant';
 
 const paramsSchema = z.object({
@@ -29,10 +34,17 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (correlationId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     requireSameOrigin(request);
     const { clinicId, sessionId } = paramsSchema.parse(await context.params);
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (
+      !(await consumeQueueEntryBudget('appointment-book', scope.actorUserId))
+    ) {
+      rateLimited = true;
+      return rateLimitedResponse(correlationId);
+    }
     const input = bookingSchema.parse(await request.json());
     const booking = await new AppointmentService(
       getPool(),
@@ -43,4 +55,5 @@ export async function POST(
     });
     return { status: 201, body: { booking } };
   });
+  return rateLimited ? withRetryAfter(response) : response;
 }

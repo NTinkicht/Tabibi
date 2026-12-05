@@ -26,6 +26,15 @@ vi.mock('@/platform/http/staff-auth', async (importOriginal) => {
 });
 vi.mock('@/platform/database/pool', () => ({ getPool: () => ({}) }));
 
+// Budgeting is covered by appointment-mutation-budget.test.ts; here it must not
+// touch the (stubbed) pool, so the budget is always available.
+vi.mock('@/platform/http/sign-in-rate-limit', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/platform/http/sign-in-rate-limit')
+  >()),
+  consumeActorThenIngress: async () => true,
+}));
+
 import { POST } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/appointments/route';
 
 const clinicId = '00000000-0000-4000-8000-000000000001';

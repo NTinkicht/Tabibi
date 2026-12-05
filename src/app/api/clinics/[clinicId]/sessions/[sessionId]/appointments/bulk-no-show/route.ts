@@ -6,6 +6,11 @@ import {
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
+import {
+  consumeQueueEntryBudget,
+  rateLimitedResponse,
+  withRetryAfter,
+} from '@/platform/http/queue-entry-budget';
 
 const schema = z.object({
   reason: z.string().trim().min(1).max(500),
@@ -22,10 +27,20 @@ export async function POST(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (correlationId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     requireSameOrigin(request);
     const { clinicId, sessionId } = paramsSchema.parse(await context.params);
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (
+      !(await consumeQueueEntryBudget(
+        'appointment-bulk-no-show',
+        scope.actorUserId,
+      ))
+    ) {
+      rateLimited = true;
+      return rateLimitedResponse(correlationId);
+    }
     const input = schema.parse(await request.json());
     const receipt = await new AppointmentBulkNoShowService(
       getPool(),
@@ -36,4 +51,5 @@ export async function POST(
     });
     return { status: 200, body: { receipt } };
   });
+  return rateLimited ? withRetryAfter(response) : response;
 }
