@@ -18,7 +18,7 @@ const SECURITY_HEADERS = {
 // TAB-P0-15 abuse bound: a deployment-wide ingress bucket (caller-controlled
 // forwarding headers are not trusted) taken before any database consumption.
 // A patient follows their link once, so the ceiling leaves wide headroom.
-export const GUEST_EXCHANGE_INGRESS_LIMIT = 1200;
+const GUEST_EXCHANGE_INGRESS_LIMIT = 1200;
 const INGRESS_BUCKET = 'guest-exchange:ingress';
 const RATE_LIMIT_RETRY_AFTER_SECONDS = '900';
 
