@@ -27,7 +27,7 @@ server. The UI hides the entry point from other roles and shows "Réservé aux a
 
 ## Clinique tab
 
-**Profil.** `GET /api/clinics/{clinicId}` and `PATCH` with the changed fields.
+**Profil.** `GET /api/clinics/{clinicId}` and `PATCH` with the changed fields. The profile form also carries the TAB-P1-09 defer policy checkbox ("Autoriser l’accueil à reporter un patient"), sent as `queueDeferEnabled` only when changed; default off.
 
 - Fields: name, time zone (select, default `Africa/Algiers`), wilaya (select `01`–`58`),
   commune, address, offered languages (checkboxes ar/fr, at least one), default language (one

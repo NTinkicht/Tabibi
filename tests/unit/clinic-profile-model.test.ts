@@ -17,6 +17,7 @@ const initial: ClinicProfile = {
   wilayaCode: '16',
   commune: 'Bab El Oued',
   addressLine: '12 rue Didouche',
+  queueDeferEnabled: false,
 };
 
 function patch(changes: Partial<ReturnType<typeof formFromProfile>>) {
@@ -91,12 +92,44 @@ describe('buildProfilePatch', () => {
       { wilayaCode: '31', commune: '', addressLine: '' },
       { enabledLocales: ['fr' as const], defaultLocale: 'fr' as const },
       { timezone: 'Africa/Tunis' },
+      { queueDeferEnabled: true },
     ];
     for (const f of forms) {
       const r = patch(f);
       expect(r.ok).toBe(true);
       if (r.ok) expect(updateClinicSchema.safeParse(r.body).success).toBe(true);
     }
+  });
+});
+
+describe('buildProfilePatch defer policy (TAB-P1-09)', () => {
+  it('sends the flag alone when only it changed', () => {
+    expect(patch({ queueDeferEnabled: true })).toEqual({
+      ok: true,
+      body: { queueDeferEnabled: true },
+    });
+  });
+
+  it('sends false to switch the policy off again', () => {
+    const on = { ...initial, queueDeferEnabled: true };
+    expect(
+      buildProfilePatch(on, {
+        ...formFromProfile(on),
+        queueDeferEnabled: false,
+      }),
+    ).toEqual({ ok: true, body: { queueDeferEnabled: false } });
+  });
+
+  it('omits the flag when unchanged and travels with other changes', () => {
+    expect(patch({ name: 'Autre' })).toEqual({
+      ok: true,
+      body: { name: 'Autre' },
+    });
+    expect(patch({ name: 'Autre', queueDeferEnabled: true })).toEqual({
+      ok: true,
+      body: { name: 'Autre', queueDeferEnabled: true },
+    });
+    expect(patch({})).toEqual({ ok: false, error: 'unchanged' });
   });
 });
 

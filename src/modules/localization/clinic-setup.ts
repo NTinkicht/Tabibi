@@ -177,6 +177,10 @@ export const clinicSetupCopy = {
     langAr: 'Arabe',
     langFr: 'Français',
     defaultLanguage: 'Langue par défaut',
+    deferPolicy: 'File d’attente',
+    deferEnable: 'Autoriser l’accueil à reporter un patient',
+    deferHelp:
+      'Un patient présent ou appelé est replacé en fin de file, avec un motif obligatoire. Désactivé par défaut.',
     save: 'Enregistrer',
     saving: 'Enregistrement…',
     saved: 'Modifications enregistrées.',
@@ -366,6 +370,10 @@ export const clinicSetupCopy = {
     langAr: 'العربية',
     langFr: 'الفرنسية',
     defaultLanguage: 'اللغة الافتراضية',
+    deferPolicy: 'قائمة الانتظار',
+    deferEnable: 'السماح للاستقبال بتأجيل مريض',
+    deferHelp:
+      'يُعاد المريض الحاضر أو المنادى إلى آخر القائمة مع سبب إلزامي. معطّل افتراضيًا.',
     save: 'حفظ',
     saving: 'جارٍ الحفظ…',
     saved: 'تم حفظ التعديلات.',
