@@ -7,6 +7,11 @@ import {
   requireSameOrigin,
 } from '@/platform/http/staff-auth';
 import { operationalJson } from '@/platform/http/operational-response';
+import {
+  consumeQueueEntryBudget,
+  rateLimitedResponse,
+  withRetryAfter,
+} from '@/platform/http/queue-entry-budget';
 
 const paramsSchema = z.object({
   clinicId: z.string().uuid(),
@@ -47,12 +52,19 @@ export async function PATCH(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async (correlationId) => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (correlationId) => {
     requireSameOrigin(request);
     const { clinicId, sessionId, appointmentId } = paramsSchema.parse(
       await context.params,
     );
     const scope = await authenticatedClinicScope(request, clinicId);
+    if (
+      !(await consumeQueueEntryBudget('appointment-command', scope.actorUserId))
+    ) {
+      rateLimited = true;
+      return rateLimitedResponse(correlationId);
+    }
     const input = commandSchema.parse(await request.json());
     const idempotencyKey = request.headers.get('idempotency-key') ?? '';
 
@@ -83,4 +95,5 @@ export async function PATCH(
 
     return { status: 200, body: { booking } };
   });
+  return rateLimited ? withRetryAfter(response) : response;
 }
