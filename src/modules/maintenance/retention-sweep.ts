@@ -7,7 +7,10 @@ import { purgeStaleGuestRateLimitBuckets } from '@/modules/guest-access/rate-lim
 import { purgeStaleSignInRateLimitBuckets } from '@/modules/identity/rate-limit-retention';
 import { purgeRevokedPushBindings } from '@/modules/guest-push/retention';
 import { purgeExpiredGuestCheckInOperations } from '@/modules/public-guest-booking-check-in/retention';
-import { purgeExpiredQueueCommandReceipts } from '@/modules/queue/receipt-retention';
+import {
+  purgeExpiredQueueCommandReceipts,
+  purgeExpiredQueueReorderReceipts,
+} from '@/modules/queue/receipt-retention';
 import { purgeExpiredStaffAuthArtifacts } from '@/modules/identity/staff-auth-retention';
 
 // TAB-P0-15 retention runner. Each purge function deletes at most one bounded
@@ -24,7 +27,8 @@ export type RetentionTaskName =
   | 'visit_inbox'
   | 'push_binding'
   | 'guest_check_in_operation'
-  | 'queue_command_receipt';
+  | 'queue_command_receipt'
+  | 'queue_reorder_receipt';
 
 export interface RetentionSweepResult {
   /** Rows deleted per task that completed. */
@@ -66,6 +70,10 @@ export async function runRetentionSweep(
     [
       'queue_command_receipt',
       () => purgeExpiredQueueCommandReceipts(pool, now),
+    ],
+    [
+      'queue_reorder_receipt',
+      () => purgeExpiredQueueReorderReceipts(pool, now),
     ],
   ];
   const result: RetentionSweepResult = { deleted: {}, failed: [] };

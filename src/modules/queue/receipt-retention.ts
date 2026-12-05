@@ -32,3 +32,25 @@ export async function purgeExpiredQueueCommandReceipts(
   );
   return result.rowCount ?? 0;
 }
+
+// queue_reorder_receipts (priority insert/move) has the same retention problem: its
+// `response` embeds the moved entry snapshot including the private display name,
+// kept only so an exact retry can be answered. Nothing references a receipt.
+export async function purgeExpiredQueueReorderReceipts(
+  pool: Pool,
+  now: Date = new Date(),
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - QUEUE_COMMAND_RECEIPT_RETENTION_MS);
+  const result = await pool.query(
+    `DELETE FROM queue_reorder_receipts receipt
+      WHERE (receipt.clinic_id, receipt.actor_user_id, receipt.idempotency_key) IN (
+        SELECT r.clinic_id, r.actor_user_id, r.idempotency_key
+          FROM queue_reorder_receipts r
+         WHERE r.created_at <= $1
+         ORDER BY r.created_at, r.clinic_id, r.actor_user_id, r.idempotency_key
+         LIMIT $2
+           FOR UPDATE OF r SKIP LOCKED)`,
+    [cutoff, PURGE_BATCH],
+  );
+  return result.rowCount ?? 0;
+}

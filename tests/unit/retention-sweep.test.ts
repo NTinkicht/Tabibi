@@ -12,9 +12,11 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   checkIn: vi.fn(),
   queueReceipt: vi.fn(),
+  queueReorder: vi.fn(),
 }));
 vi.mock('@/modules/queue/receipt-retention', () => ({
   purgeExpiredQueueCommandReceipts: mocks.queueReceipt,
+  purgeExpiredQueueReorderReceipts: mocks.queueReorder,
 }));
 vi.mock('@/modules/public-guest-booking-check-in/retention', () => ({
   purgeExpiredGuestCheckInOperations: mocks.checkIn,
@@ -62,6 +64,7 @@ beforeEach(() => {
   mocks.push.mockReset().mockResolvedValue(11);
   mocks.checkIn.mockReset().mockResolvedValue(12);
   mocks.queueReceipt.mockReset().mockResolvedValue(14);
+  mocks.queueReorder.mockReset().mockResolvedValue(15);
 });
 
 describe('runRetentionSweep', () => {
@@ -78,6 +81,7 @@ describe('runRetentionSweep', () => {
       mocks.push,
       mocks.checkIn,
       mocks.queueReceipt,
+      mocks.queueReorder,
     ])
       expect(fn).toHaveBeenCalledWith(pool, NOW);
     expect(result).toEqual({
@@ -92,6 +96,7 @@ describe('runRetentionSweep', () => {
         push_binding: 11,
         guest_check_in_operation: 12,
         queue_command_receipt: 14,
+        queue_reorder_receipt: 15,
       },
       failed: [],
     });
@@ -111,6 +116,7 @@ describe('runRetentionSweep', () => {
       push_binding: 11,
       guest_check_in_operation: 12,
       queue_command_receipt: 14,
+      queue_reorder_receipt: 15,
     });
     expect(JSON.stringify(result)).not.toContain('secret-row-detail');
     expect(mocks.guest).toHaveBeenCalledTimes(1);
