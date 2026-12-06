@@ -701,6 +701,71 @@ describe('WU62/WU65 public guest booking check-in', () => {
     });
   });
 
+  it('TAB-P0-09: refuses a cookie-only request even when the cookie carries a live credential, with no mutation', async () => {
+    const booking = await createBooking('5301');
+    await openSession(booking);
+    const before = await state(booking);
+    for (const cookie of [
+      `__Host-tabibi_guest=${booking.bearer}`,
+      `guest_bearer=${booking.bearer}; __Host-tabibi_guest=${booking.bearer}`,
+    ]) {
+      const response = await POST(
+        new Request('http://localhost/api/public/bookings/check-in', {
+          method: 'POST',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ operationId: 'op-5301' }),
+        }),
+      );
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
+        error: 'guest_check_in_unavailable',
+      });
+    }
+    expect(await state(booking)).toEqual(before);
+    expect(before.queue_state).toBe('waiting');
+    expect((await audits(booking)).rows).toHaveLength(0);
+    expect((await operations(booking)).rows).toHaveLength(0);
+  });
+
+  it('TAB-P0-09: sets no-store and no-referrer on every rejection branch without echoing the bearer or operationId', async () => {
+    const booking = await createBooking('5401');
+    await openSession(booking);
+    const requests: Array<[number, Request]> = [
+      [
+        404,
+        new Request('http://localhost/api/public/bookings/check-in', {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer forged.secret.signature',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ operationId: 'op-5401' }),
+        }),
+      ],
+      [
+        400,
+        new Request('http://localhost/api/public/bookings/check-in', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${booking.bearer}`,
+            'content-type': 'application/json',
+          },
+          body: 'not-json',
+        }),
+      ],
+    ];
+    for (const [status, request] of requests) {
+      const response = await POST(request);
+      expect(response.status).toBe(status);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+      const text = await response.text();
+      for (const forbidden of [booking.bearer, 'forged.secret', 'op-5401'])
+        expect(text).not.toContain(forbidden);
+    }
+    expect((await audits(booking)).rows).toHaveLength(0);
+  });
+
   it('returns invalid_request for a missing, non-string, or malformed operationId body', async () => {
     const booking = await createBooking('5101');
     await openSession(booking);
