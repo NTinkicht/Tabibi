@@ -166,11 +166,14 @@ export class GuestStatusService {
       signal?.throwIfAborted();
       const parsed = parseBearer(bearer);
       if (!parsed) throw new GuestAccessRejectedError();
+      // Cookie-only route: a booking-origin bearer placed in the status cookie
+      // must fail closed (SECURITY.md class non-interchangeability).
       const target = await this.guestAccess.authorize(
         bearer,
         undefined,
         now,
         signal,
+        'status',
       );
       signal?.throwIfAborted();
       return await this.getActiveSnapshot(
@@ -330,7 +333,8 @@ export class GuestStatusService {
            AND entry.session_id=credential.session_id
          JOIN consultation_sessions session ON session.id=credential.session_id
            AND session.clinic_id=credential.clinic_id
-        WHERE credential.id=$1`,
+        WHERE credential.id=$1
+          AND credential.credential_class='status'`,
       [parsed.credentialId],
       signal,
     );

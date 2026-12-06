@@ -36,6 +36,16 @@ export type GuestTarget = {
   queueEntryId: string;
 };
 
+/**
+ * The two non-interchangeable guest credential classes (`SECURITY.md` "Class
+ * non-interchangeability"): `status` is minted only by exchange consumption and
+ * travels only in the HttpOnly cookie; `booking` is the booking-origin
+ * `guestBearer` and travels only in `Authorization`. A route that accepts one
+ * transport must pass its class so a credential of the other class presented
+ * through that transport fails closed.
+ */
+export type GuestCredentialClass = 'status' | 'booking';
+
 type ParsedBearer = {
   credentialId: string;
   secret: string;
@@ -430,6 +440,7 @@ export class GuestAccessService {
     expectedTarget: GuestTarget | undefined,
     now: Date,
     signal?: AbortSignal,
+    credentialClass?: GuestCredentialClass,
   ): Promise<AuthorizedBearerRow> {
     const parsed = authenticatedBearer(bearer);
     if (!parsed) throw new GuestAccessRejectedError();
@@ -443,10 +454,12 @@ export class GuestAccessService {
       revoked_at: Date | null;
       entry_state: string;
       session_status: string;
+      credential_class: string;
     }>(
       this.pool,
       `SELECT credential.bearer_verifier,credential.clinic_id,credential.session_id,
               credential.queue_entry_id,credential.expires_at,credential.revoked_at,
+              credential.credential_class,
               entry.state AS entry_state,session.status AS session_status
          FROM guest_credentials credential
          JOIN queue_entries entry ON entry.id=credential.queue_entry_id
@@ -470,6 +483,8 @@ export class GuestAccessService {
     if (
       row.revoked_at ||
       row.expires_at <= now ||
+      (credentialClass !== undefined &&
+        row.credential_class !== credentialClass) ||
       (expectedTarget &&
         (expectedTarget.clinicId !== target.clinicId ||
           expectedTarget.sessionId !== target.sessionId ||
@@ -489,12 +504,14 @@ export class GuestAccessService {
     expectedTarget?: GuestTarget,
     now = new Date(),
     signal?: AbortSignal,
+    credentialClass?: GuestCredentialClass,
   ): Promise<GuestTarget> {
     const resolved = await this.resolveBearer(
       bearer,
       expectedTarget,
       now,
       signal,
+      credentialClass,
     );
     if (
       !ACTIVE_ENTRY_STATES.includes(resolved.entryState) ||
@@ -513,7 +530,10 @@ export class GuestAccessService {
     bearer: string,
     now = new Date(),
     signal?: AbortSignal,
+    credentialClass?: GuestCredentialClass,
   ): Promise<GuestTarget> {
-    return (await this.resolveBearer(bearer, undefined, now, signal)).target;
+    return (
+      await this.resolveBearer(bearer, undefined, now, signal, credentialClass)
+    ).target;
   }
 }

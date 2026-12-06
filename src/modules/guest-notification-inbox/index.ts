@@ -114,7 +114,13 @@ export class GuestNotificationInboxService {
       const row = locked.rows[0];
       if (!row?.patient_id) throw new GuestAccessRejectedError();
 
-      const target = await this.guestAccess.authorize(bearer);
+      const target = await this.guestAccess.authorize(
+        bearer,
+        undefined,
+        undefined,
+        undefined,
+        'status',
+      );
       if (
         target.clinicId !== row.clinic_id ||
         target.sessionId !== row.session_id ||

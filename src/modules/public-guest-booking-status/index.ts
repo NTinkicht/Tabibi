@@ -62,10 +62,13 @@ export class PublicGuestBookingStatusService {
   ): Promise<PublicGuestBookingStatusResult> {
     let target;
     try {
+      // Authorization-only route: an exchange-origin status bearer sent here
+      // must fail closed (SECURITY.md class non-interchangeability).
       target = await this.guestAccess.authorizeForStatusRead(
         bearer,
         this.clock(),
         signal,
+        'booking',
       );
     } catch (error) {
       if (error instanceof GuestAccessRejectedError) {
