@@ -24,7 +24,7 @@ export const PATIENT_RESET_TOKEN_TTL_SECONDS = 30 * 60;
 const TOKEN_BYTES = 32;
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/u;
 
-type Connectable = Queryable & {
+export type Connectable = Queryable & {
   connect?: () => Promise<unknown>;
   release?: unknown;
 };
@@ -32,7 +32,7 @@ type Connectable = Queryable & {
 // A pool opens its own transaction on a dedicated connection. A client that is
 // already checked out (it has release) is assumed to be inside the caller's
 // transaction, which then owns commit and rollback.
-async function inTransaction<T>(
+export async function inTransaction<T>(
   db: Connectable,
   work: (tx: Queryable) => Promise<T>,
 ): Promise<T> {
@@ -51,7 +51,7 @@ async function inTransaction<T>(
   }
 }
 
-const verifierOf = (token: string): Buffer =>
+export const verifierOf = (token: string): Buffer =>
   createHash('sha256').update(token, 'utf8').digest();
 
 export type IssueResetResult = { token: string; expiresAt: Date } | null;
