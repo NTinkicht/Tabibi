@@ -144,7 +144,7 @@ export async function verifyStaffPassword(
   db: Queryable,
   authSubject: string,
   password: string,
-  options?: LockoutOptions,
+  options?: LockoutOptions & { lockCredential?: boolean },
 ): Promise<VerifyResult> {
   const { max, seconds } = lockoutSettings(options);
   const attempt = password.length > PASSWORD_MAX_LENGTH * 4 ? '' : password;
@@ -160,7 +160,9 @@ export async function verifyStaffPassword(
             credential.scrypt_n, credential.scrypt_r, credential.scrypt_p
        FROM staff_credentials credential
        JOIN users ON users.id = credential.user_id
-      WHERE users.auth_subject = $1`,
+      WHERE users.auth_subject = $1${
+        options?.lockCredential ? ' FOR NO KEY UPDATE OF credential' : ''
+      }`,
     [authSubject],
   );
   const row = found.rows[0];
@@ -204,4 +206,66 @@ export async function verifyStaffPassword(
     [row.user_id, max, seconds, row.password_hash],
   );
   return { ok: false };
+}
+
+export type ChangeStaffPasswordResult =
+  | { ok: true }
+  | { ok: false; reason: 'current_password_invalid' };
+
+/**
+ * Replaces the password of a signed-in staff user. The new password must
+ * satisfy the shared policy (throws PasswordPolicyError before any state
+ * changes). The current password is checked through the lockout-aware
+ * verifyStaffPassword, so wrong guesses count toward the account lockout, and
+ * the hash is swapped with a compare-and-set on the hash that was verified.
+ * Callers run this inside a transaction so the row lock holds until commit.
+ */
+export async function changeStaffPassword(
+  db: Queryable,
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<ChangeStaffPasswordResult> {
+  const account = await db.query<{
+    auth_subject: string;
+    password_hash: Buffer;
+  }>(
+    `SELECT u.auth_subject, c.password_hash
+       FROM users u
+       JOIN staff_credentials c ON c.user_id = u.id
+      WHERE u.id = $1
+        FOR UPDATE OF c`,
+    [userId],
+  );
+  const current = account.rows[0];
+  if (!current) return { ok: false, reason: 'current_password_invalid' };
+  validatePasswordPolicy(newPassword, current.auth_subject);
+  const verified = await verifyStaffPassword(
+    db,
+    current.auth_subject,
+    currentPassword,
+  );
+  if (!verified.ok || verified.userId !== userId)
+    return { ok: false, reason: 'current_password_invalid' };
+  const salt = randomBytes(SALT_LENGTH);
+  const hash = await derive(newPassword, salt, DEFAULT_PARAMS);
+  const updated = await db.query(
+    `UPDATE staff_credentials
+        SET password_hash = $2, salt = $3, scrypt_n = $4, scrypt_r = $5,
+            scrypt_p = $6, password_changed_at = now(), failed_attempts = 0,
+            locked_until = NULL, updated_at = now()
+      WHERE user_id = $1 AND password_hash = $7`,
+    [
+      userId,
+      hash,
+      salt,
+      DEFAULT_PARAMS.n,
+      DEFAULT_PARAMS.r,
+      DEFAULT_PARAMS.p,
+      current.password_hash,
+    ],
+  );
+  return updated.rowCount === 1
+    ? { ok: true }
+    : { ok: false, reason: 'current_password_invalid' };
 }

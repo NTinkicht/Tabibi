@@ -118,20 +118,39 @@ export async function POST(request: Request): Promise<Response> {
       rateLimited = true;
       return { status: 429, body: { error: 'rate_limited' } };
     }
-    const verified = await verifyStaffPassword(
-      getPool(),
-      subject,
-      body.password,
-    );
-    if (!verified.ok) throw new StaffAuthenticationError();
-    // A new sign-in replaces the session carried by the request (decision A
-    // on #725): sessions never silently stack behind a stale cookie.
-    await revokeStaffSession(request);
+    // One transaction: verification takes the credential row lock
+    // (FOR NO KEY UPDATE) and holds it through session issuance, so a
+    // concurrent password change (FOR UPDATE) either commits first, making this
+    // verification fail, or waits until the new session exists and then
+    // revokes it. A failed attempt commits so the lockout counter persists.
+    const client = await getPool().connect();
+    let verified: Awaited<ReturnType<typeof verifyStaffPassword>>;
+    let token: string;
     const ttl = sessionTtlSeconds();
-    const token = await createStaffSessionToken(
-      subject,
-      new Date(Date.now() + ttl * 1000),
-    );
+    try {
+      await client.query('BEGIN');
+      verified = await verifyStaffPassword(client, subject, body.password, {
+        lockCredential: true,
+      });
+      if (!verified.ok) {
+        await client.query('COMMIT');
+        throw new StaffAuthenticationError();
+      }
+      // A new sign-in replaces the session carried by the request (decision A
+      // on #725): sessions never silently stack behind a stale cookie.
+      await revokeStaffSession(request, client);
+      token = await createStaffSessionToken(
+        subject,
+        new Date(Date.now() + ttl * 1000),
+        client,
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
     setCookie = staffSessionSetCookie(token, ttl);
     const memberships = await getPool().query<{
       clinic_id: string;
