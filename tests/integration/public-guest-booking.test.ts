@@ -627,4 +627,83 @@ describe('public guest booking transaction', () => {
     expect(row.rows[0].access_ciphertext).toBeNull();
     expect(row.rows[0].scrubbed_at).toEqual(later);
   });
+
+  it('fails closed on an altered stored replay ciphertext and replays again once restored', async () => {
+    const now = new Date('2099-02-01T00:00:00.000Z');
+    const seeded = await seed(now);
+    const service = new PublicGuestBookingService(
+      pool,
+      seeded.selections,
+      () => now,
+    );
+    const request = input(seeded.reference, 'receipt-alteration');
+    const original = await service.book(request);
+    const stored = await pool.query<{ access_ciphertext: string }>(
+      `SELECT access_ciphertext FROM public_guest_booking_receipts`,
+    );
+    const authentic = stored.rows[0]!.access_ciphertext;
+    const [version, iv, body, tag] = authentic.split('.');
+    const altered = [
+      version,
+      iv,
+      `${body![0] === 'A' ? 'B' : 'A'}${body!.slice(1)}`,
+      tag,
+    ].join('.');
+    expect(altered).not.toBe(authentic);
+    const before = await counts();
+
+    await pool.query(
+      `UPDATE public_guest_booking_receipts SET access_ciphertext = $1`,
+      [altered],
+    );
+    await expect(service.book(request)).rejects.toBeInstanceOf(
+      PublicGuestBookingRejectedError,
+    );
+    expect(await counts()).toEqual(before);
+
+    // Positive control: the same retry succeeds once the authentic
+    // ciphertext is restored, so the refusal above is the alteration.
+    await pool.query(
+      `UPDATE public_guest_booking_receipts SET access_ciphertext = $1`,
+      [authentic],
+    );
+    expect(await service.book(request)).toEqual(original);
+    expect(await counts()).toEqual(before);
+  });
+
+  it.each([
+    ['unavailable', undefined],
+    ['rotated', 'rotated-ci-only-guest-bearer-signing-secret-0123456789'],
+  ])(
+    'fails closed generically when the replay key is %s, without new rows',
+    async (_label, replacement) => {
+      const now = new Date('2099-02-01T00:00:00.000Z');
+      const seeded = await seed(now);
+      const service = new PublicGuestBookingService(
+        pool,
+        seeded.selections,
+        () => now,
+      );
+      const request = input(seeded.reference, `receipt-key-${_label}`);
+      const original = await service.book(request);
+      const before = await counts();
+      const secret = process.env.GUEST_BEARER_SIGNING_SECRET;
+      try {
+        if (replacement === undefined) {
+          delete process.env.GUEST_BEARER_SIGNING_SECRET;
+        } else {
+          process.env.GUEST_BEARER_SIGNING_SECRET = replacement;
+        }
+        await expect(service.book(request)).rejects.toBeInstanceOf(
+          PublicGuestBookingRejectedError,
+        );
+      } finally {
+        process.env.GUEST_BEARER_SIGNING_SECRET = secret;
+      }
+      expect(await counts()).toEqual(before);
+      // Positive control: with the original key the exact retry replays.
+      expect(await service.book(request)).toEqual(original);
+      expect(await counts()).toEqual(before);
+    },
+  );
 });
