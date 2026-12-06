@@ -43,6 +43,9 @@ export interface Clinic {
   addressLine: string | null;
   // TAB-P1-09: clinic policy enabling the receptionist defer action.
   queueDeferEnabled: boolean;
+  // TAB-P1-02: clinic policy for patient-initiated virtual queue joining.
+  virtualQueueJoinEnabled: boolean;
+  virtualQueueJoinCapacity: number | null;
 }
 
 export interface ClinicLocation {
@@ -140,10 +143,13 @@ interface ClinicRow {
   commune: string | null;
   address_line: string | null;
   queue_defer_enabled: boolean;
+  virtual_queue_join_enabled: boolean;
+  virtual_queue_join_capacity: number | null;
 }
 
 const CLINIC_COLUMNS = `id, tenant_key, name, timezone, default_locale, enabled_locales, status,
-  wilaya_code, commune, address_line, queue_defer_enabled`;
+  wilaya_code, commune, address_line, queue_defer_enabled,
+  virtual_queue_join_enabled, virtual_queue_join_capacity`;
 
 interface PublicDiscoveryRow {
   clinic_id: string;
@@ -170,6 +176,8 @@ function clinicFromRow(row: ClinicRow): Clinic {
     commune: row.commune,
     addressLine: row.address_line,
     queueDeferEnabled: row.queue_defer_enabled,
+    virtualQueueJoinEnabled: row.virtual_queue_join_enabled,
+    virtualQueueJoinCapacity: row.virtual_queue_join_capacity,
   };
 }
 
@@ -443,6 +451,8 @@ export class ClinicService {
       enabledLocales?: Array<'ar' | 'fr'>;
       status?: 'active' | 'inactive';
       queueDeferEnabled?: boolean;
+      virtualQueueJoinEnabled?: boolean;
+      virtualQueueJoinCapacity?: number | null;
     } & Partial<ClinicLocation>,
   ): Promise<Clinic> {
     // The location is replaced as a whole when any part of it is given
@@ -469,6 +479,9 @@ export class ClinicService {
            commune = CASE WHEN $7::boolean THEN $9 ELSE commune END,
            address_line = CASE WHEN $7::boolean THEN $10 ELSE address_line END,
            queue_defer_enabled = COALESCE($11, queue_defer_enabled),
+           virtual_queue_join_enabled = COALESCE($12, virtual_queue_join_enabled),
+           virtual_queue_join_capacity = CASE WHEN $13::boolean THEN $14
+             ELSE virtual_queue_join_capacity END,
            updated_at = now()
          WHERE id = $1
          RETURNING ${CLINIC_COLUMNS}`,
@@ -484,6 +497,9 @@ export class ClinicService {
           update.commune ?? null,
           update.addressLine ?? null,
           update.queueDeferEnabled ?? null,
+          update.virtualQueueJoinEnabled ?? null,
+          update.virtualQueueJoinCapacity !== undefined,
+          update.virtualQueueJoinCapacity ?? null,
         ],
       );
       if (!result.rows[0]) throw new Error('Clinic not found');

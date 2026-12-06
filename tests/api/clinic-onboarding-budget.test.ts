@@ -53,6 +53,8 @@ const clinicRow = {
   commune: 'Alger',
   addressLine: 'Rue 1',
   queueDeferEnabled: false,
+  virtualQueueJoinEnabled: false,
+  virtualQueueJoinCapacity: null,
 };
 
 const cases = [

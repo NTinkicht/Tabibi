@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isWilayaCode } from '@/modules/clinic';
+import { QUEUE_JOIN_CAPACITY_MAX } from '@/modules/queue/join-contract';
 
 // TAB-P0-02 (#665): request shape for PATCH /api/clinics/{clinicId}. Locales
 // travel as a pair so the clinic's default locale is always one of its enabled
@@ -26,6 +27,15 @@ export const updateClinicSchema = z
     commune: z.string().trim().min(1).max(100).nullable().optional(),
     addressLine: z.string().trim().min(1).max(200).nullable().optional(),
     queueDeferEnabled: z.boolean().optional(),
+    // TAB-P1-02: virtual queue join policy; null capacity means no limit.
+    virtualQueueJoinEnabled: z.boolean().optional(),
+    virtualQueueJoinCapacity: z
+      .number()
+      .int()
+      .min(1)
+      .max(QUEUE_JOIN_CAPACITY_MAX)
+      .nullable()
+      .optional(),
   })
   .strict()
   .refine(
@@ -34,7 +44,9 @@ export const updateClinicSchema = z
       u.timezone !== undefined ||
       u.defaultLocale !== undefined ||
       u.wilayaCode !== undefined ||
-      u.queueDeferEnabled !== undefined,
+      u.queueDeferEnabled !== undefined ||
+      u.virtualQueueJoinEnabled !== undefined ||
+      u.virtualQueueJoinCapacity !== undefined,
     { message: 'at least one setting must be provided' },
   )
   .refine(

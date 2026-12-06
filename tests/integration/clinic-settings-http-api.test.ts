@@ -30,6 +30,8 @@ const CLINIC_KEYS = [
   'queueDeferEnabled',
   'status',
   'timezone',
+  'virtualQueueJoinCapacity',
+  'virtualQueueJoinEnabled',
   'wilayaCode',
 ];
 
@@ -149,6 +151,8 @@ describe('clinic settings HTTP API (#665)', () => {
         commune: null,
         addressLine: null,
         queueDeferEnabled: false,
+        virtualQueueJoinEnabled: false,
+        virtualQueueJoinCapacity: null,
       });
       expect(JSON.stringify(json)).not.toContain('cs-clinic');
     },
@@ -224,6 +228,10 @@ describe('clinic settings HTTP API (#665)', () => {
     ['a status change', { status: 'inactive' }],
     ['an extra field', { name: 'Clinic 2', tenantKey: 'other' }],
     ['a non-string name', { name: 42 }],
+    ['a zero join capacity', { virtualQueueJoinCapacity: 0 }],
+    ['a fractional join capacity', { virtualQueueJoinCapacity: 2.5 }],
+    ['an oversized join capacity', { virtualQueueJoinCapacity: 1001 }],
+    ['a non-boolean join flag', { virtualQueueJoinEnabled: 'yes' }],
   ])('rejects %s with 400 and writes nothing', async (_label, body) => {
     const { status, json } = await call('PATCH', 'cs-admin', { body });
     expect(status).toBe(400);
@@ -231,6 +239,36 @@ describe('clinic settings HTTP API (#665)', () => {
     expect(await storedClinic()).toEqual(DEFAULT_ROW);
     expect(await clinicAudits()).toBe(0);
   });
+
+  it('lets the clinic admin set and clear the virtual queue join policy', async () => {
+    const on = await call('PATCH', 'cs-admin', {
+      body: { virtualQueueJoinEnabled: true, virtualQueueJoinCapacity: 30 },
+    });
+    expect(on.status).toBe(200);
+    expect(on.json.clinic).toMatchObject({
+      virtualQueueJoinEnabled: true,
+      virtualQueueJoinCapacity: 30,
+    });
+    const cleared = await call('PATCH', 'cs-admin', {
+      body: { virtualQueueJoinCapacity: null },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.json.clinic).toMatchObject({
+      virtualQueueJoinEnabled: true,
+      virtualQueueJoinCapacity: null,
+    });
+  });
+
+  it.each(['cs-receptionist', 'cs-doctor', 'cs-other-admin'])(
+    'denies %s the virtual queue join policy with 403 and writes nothing',
+    async (subject) => {
+      const { status } = await call('PATCH', subject, {
+        body: { virtualQueueJoinEnabled: true, virtualQueueJoinCapacity: 5 },
+      });
+      expect(status).toBe(403);
+      expect(await storedClinic()).toEqual(DEFAULT_ROW);
+    },
+  );
 
   it('rejects a non-JSON body with 400', async () => {
     const { status } = await call('PATCH', 'cs-admin', { raw: 'name=x' });
@@ -302,6 +340,8 @@ describe('clinic location over the settings API (#686)', () => {
       enabledLocales: ['ar', 'fr'],
       status: 'active',
       queueDeferEnabled: false,
+      virtualQueueJoinEnabled: false,
+      virtualQueueJoinCapacity: null,
       ...LOCATION,
     });
     expect(await storedClinic()).toEqual({

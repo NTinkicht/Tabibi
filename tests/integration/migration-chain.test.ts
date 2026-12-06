@@ -75,6 +75,7 @@ const committedMigrations = [
   '0064_clinic_queue_defer_policy.sql',
   '0065_clinic_eta_notification_policies.sql',
   '0066_staff_password_reset_tokens.sql',
+  '0067_clinic_virtual_queue_join_policy.sql',
 ];
 
 beforeAll(async () => {

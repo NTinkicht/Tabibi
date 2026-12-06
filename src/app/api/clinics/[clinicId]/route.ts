@@ -44,6 +44,8 @@ function staffClinic(clinic: Clinic) {
     commune: clinic.commune,
     addressLine: clinic.addressLine,
     queueDeferEnabled: clinic.queueDeferEnabled,
+    virtualQueueJoinEnabled: clinic.virtualQueueJoinEnabled,
+    virtualQueueJoinCapacity: clinic.virtualQueueJoinCapacity,
   };
 }
 
