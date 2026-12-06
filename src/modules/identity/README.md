@@ -114,7 +114,7 @@ password, clears the lockout and revokes every staff session of the account, the
 answers `200 { status: "changed" }` with no cookie. Malformed, unknown,
 superseded, expired and replayed tokens are one 400 `invalid_token`; a policy
 failure is 400 `password_policy` and leaves a valid token unconsumed. The reset
-page is a later slice.
+page is `/staff/reset#<token>` (slice 4).
 
 ### Operator-issued staff reset (TAB-P0-01 slice 3)
 
@@ -125,6 +125,15 @@ The command refuses without `--operator` or an https `PUBLIC_ORIGIN`, prints the
 single-use token once with the redeem endpoint and expiry, and exits 1 without
 printing a token for an unknown account. The operator name and host user are
 stored on the token row; a new issuance supersedes every earlier unused token.
+
+### Staff reset page (TAB-P0-01 slice 4)
+
+The operator hands the staff member `<origin>/staff/reset#<token>`. The token is
+in the URL fragment (never sent to the server or logged), is moved into memory
+and stripped from the address bar on load, and is sent only in the POST body to
+`/api/staff/recovery/redeem`. Fr/ar, RTL, focus on the error summary; an invalid
+or missing token shows one neutral message and no form, a policy failure keeps
+the form and the token usable, and success links to staff sign-in.
 
 ### Operator-issued password reset (#963, #971, #972)
 

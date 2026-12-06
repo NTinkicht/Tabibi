@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { accountStrings } from '@/app/account/strings';
 import { findCopy } from '@/app/find/find-copy';
 import { inviteStrings } from '@/app/staff/invite/strings';
+import { staffResetStrings } from '@/app/staff/reset/strings';
 import { signInStrings } from '@/app/staff/sign-in/strings';
 import { doctorCopy } from '@/modules/localization/doctor';
 import { guestHelpCopy } from '@/modules/localization/guest-help';
@@ -94,6 +95,7 @@ describe.each([
   ['accountStrings', accountStrings],
   ['signInStrings', signInStrings],
   ['inviteStrings', inviteStrings],
+  ['staffResetStrings', staffResetStrings],
   ['doctorCopy', doctorCopy],
   ['guestHelpCopy', guestHelpCopy],
   ['receptionistCopy', receptionistCopy],
