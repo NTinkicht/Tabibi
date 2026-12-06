@@ -134,6 +134,42 @@ export async function authenticatedClinicScope(
   return { clinicId, actorUserId: user.rows[0].id };
 }
 
+// Authenticates the request's staff session without a clinic scope, for
+// account-level routes (for example password change). Same fail-closed checks
+// as authenticatedClinicScope; returns the user id and the session verifier.
+export async function authenticatedStaffUser(
+  request: Request,
+): Promise<{ userId: string }> {
+  const cookie = staffSessionCookie(request);
+  const claims = cookie ? decode(cookie) : null;
+  if (!claims) throw new StaffAuthenticationError();
+  const user = await getPool().query<{ id: string }>(
+    `SELECT u.id FROM staff_sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.verifier = $1 AND u.auth_subject = $2
+       AND s.revoked_at IS NULL AND s.expires_at > now()`,
+    [sessionVerifier(claims.sid), claims.sub],
+  );
+  if (!user.rows[0]) throw new StaffAuthenticationError();
+  return { userId: user.rows[0].id };
+}
+
+// Revokes every other live session of the signed user, keeping the caller's.
+export async function revokeOtherStaffSessions(
+  request: Request,
+  db: Queryable = getPool(),
+): Promise<void> {
+  const cookie = staffSessionCookie(request);
+  const claims = cookie ? decode(cookie) : null;
+  if (!claims) return;
+  await db.query(
+    `UPDATE staff_sessions s SET revoked_at = now()
+     FROM users u
+     WHERE u.id = s.user_id AND u.auth_subject = $2 AND s.verifier <> $1
+       AND s.revoked_at IS NULL`,
+    [sessionVerifier(claims.sid), claims.sub],
+  );
+}
+
 // Revokes the session carried by the request's single valid cookie, if any.
 // The revocation is bound to the signed subject, so a token can only ever
 // revoke its own session. Missing, malformed or already revoked sessions are
