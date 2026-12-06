@@ -23,6 +23,7 @@
     "db:migrate": "tsx scripts/db/migrate.ts",
     "db:create-clinic": "tsx scripts/db/create-clinic.ts",
     "db:issue-patient-reset": "tsx scripts/db/issue-patient-reset.ts",
+    "db:issue-staff-reset": "tsx scripts/db/issue-staff-reset.ts",
     "db:bootstrap-admin": "tsx scripts/db/bootstrap-clinic-admin.ts",
     "db:seed": "tsx scripts/db/seed.ts",
     "db:reset:test": "tsx scripts/db/reset-test.ts",
