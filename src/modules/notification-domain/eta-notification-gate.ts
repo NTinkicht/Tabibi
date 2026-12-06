@@ -150,12 +150,14 @@ export class EtaNotificationGate {
     latest: EtaNotificationSnapshot;
     currentEpochs: EtaCurrentSourceEpochs | null;
     locale?: string | null;
+    /** Clinic policy for this call; falls back to the constructor thresholds. */
+    thresholds?: MaterialEstimateChangeThresholds;
   }): Promise<EtaNotificationGateResult> {
     const decision = decideEtaNotification(
       input.lastDelivered,
       input.latest,
       input.currentEpochs,
-      this.thresholds,
+      input.thresholds ?? this.thresholds,
     );
     if (!decision.notify) return { enqueued: false, reason: decision.reason };
     const intent = await this.producer.produce({

@@ -73,6 +73,7 @@ const committedMigrations = [
   '0062_patient_account_audit_events.sql',
   '0063_patient_saved_doctors.sql',
   '0064_clinic_queue_defer_policy.sql',
+  '0065_clinic_eta_notification_policies.sql',
 ];
 
 beforeAll(async () => {
