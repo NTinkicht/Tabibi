@@ -16,9 +16,10 @@ import { rebindPushSubscriptionsForTransfer } from '@/modules/guest-push/transfe
 import { inTransaction } from '@/platform/database/transaction';
 
 /**
- * Staff transfer of a walk-in/guest entry to another session of the same
+ * Staff transfer of a walk-in/guest or virtual-join entry to another session of the same
  * doctor (TAB-P0-07, #810 slice 2). The source entry is cancelled with a
- * `transfer` cause in the audit trail and a new walk-in entry is created at
+ * `transfer` cause in the audit trail and a new entry of the same source (walk-in or
+ * virtual, keeping its dependent subject) is created at
  * the target: `waiting` stays `waiting`; `checked_in` and `called` become
  * `checked_in` at the target eligibility tail. A called status and live
  * priority never carry over. Consulting, terminal and appointment-backed
@@ -197,9 +198,11 @@ export class QueueTransferService {
         state: QueueEntryState;
         source: string;
         patient_id: string;
+        dependent_id: string | null;
         priority_order: string | null;
       }>(
-        `SELECT state, source, patient_id, priority_order FROM queue_entries
+        `SELECT state, source, patient_id, dependent_id, priority_order
+           FROM queue_entries
           WHERE id=$1 AND session_id=$2 AND clinic_id=$3 FOR UPDATE`,
         [entryId, sessionId, scope.clinicId],
       );
@@ -208,11 +211,7 @@ export class QueueTransferService {
         throw new QueueConflictError(
           'Queue entry was not found in this clinic and session',
         );
-      if (entry.source === 'virtual')
-        throw new QueueConflictError(
-          'Transferring a virtual-join entry is not supported yet; cancel it and let the patient re-join',
-        );
-      if (entry.source !== 'walk_in')
+      if (entry.source !== 'walk_in' && entry.source !== 'virtual')
         throw new QueueConflictError(
           'Appointment-backed entries are transferred through the appointment recovery route',
         );
@@ -231,6 +230,25 @@ export class QueueTransferService {
         throw new QueueConflictError(
           'Patient already has an active queue entry in the target session',
         );
+      if (entry.dependent_id !== null) {
+        // A virtual-join dependent has a record of its own per join, so the
+        // patient check above cannot see the same dependent: match by
+        // dependent id, including appointment-backed entries.
+        const dependentClash = await client.query(
+          `SELECT 1 FROM queue_entries e
+             LEFT JOIN appointments a
+               ON a.queue_entry_id=e.id AND a.clinic_id=e.clinic_id
+            WHERE e.clinic_id=$1 AND e.session_id=$2
+              AND e.state IN ('waiting','checked_in','called','in_consultation')
+              AND (e.dependent_id=$3 OR a.dependent_id=$3)
+            FOR UPDATE OF e`,
+          [scope.clinicId, targetSessionId, entry.dependent_id],
+        );
+        if (dependentClash.rows[0])
+          throw new QueueConflictError(
+            'Patient already has an active queue entry in the target session',
+          );
+      }
 
       const targetState: QueueEntryState =
         entry.state === 'waiting' ? 'waiting' : 'checked_in';
@@ -289,15 +307,17 @@ export class QueueTransferService {
       );
       await client.query(
         `INSERT INTO queue_entries
-           (id, clinic_id, session_id, patient_id, state, source,
+           (id, clinic_id, session_id, patient_id, dependent_id, state, source,
             registration_order, eligibility_order, priority_order)
-         VALUES ($1,$2,$3,$4,$5::queue_entry_status,'walk_in',$6,$7,NULL)`,
+         VALUES ($1,$2,$3,$4,$5,$6::queue_entry_status,$7,$8,$9,NULL)`,
         [
           targetEntryId,
           scope.clinicId,
           targetSessionId,
           entry.patient_id,
+          entry.dependent_id,
           targetState,
+          entry.source,
           Number(orders.rows[0]!.registration),
           targetState === 'checked_in'
             ? Number(orders.rows[0]!.eligibility)
