@@ -114,7 +114,17 @@ password, clears the lockout and revokes every staff session of the account, the
 answers `200 { status: "changed" }` with no cookie. Malformed, unknown,
 superseded, expired and replayed tokens are one 400 `invalid_token`; a policy
 failure is 400 `password_policy` and leaves a valid token unconsumed. The reset
-page and the operator command that issues tokens are later slices.
+page is a later slice.
+
+### Operator-issued staff reset (TAB-P0-01 slice 3)
+
+After verifying the staff member out of band, support runs
+`printf '%s\n' '<sign-in identifier>' | PUBLIC_ORIGIN=https://<site> npm run db:issue-staff-reset -- --operator '<name>'`.
+The identifier is read from stdin only (`--email` and `--subject` are refused).
+The command refuses without `--operator` or an https `PUBLIC_ORIGIN`, prints the
+single-use token once with the redeem endpoint and expiry, and exits 1 without
+printing a token for an unknown account. The operator name and host user are
+stored on the token row; a new issuance supersedes every earlier unused token.
 
 ### Operator-issued password reset (#963, #971, #972)
 
