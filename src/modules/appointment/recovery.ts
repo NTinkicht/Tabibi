@@ -31,6 +31,7 @@ interface LockedAppointment {
   doctor_id: string;
   session_id: string;
   patient_id: string;
+  dependent_id: string | null;
   queue_entry_id: string;
   status: AppointmentStatus;
   scheduled_start_at: Date;
@@ -92,6 +93,49 @@ function fingerprint(
       }),
     )
     .digest('hex');
+}
+
+/**
+ * Subject-level duplicate guard (TAB-P1-02). A patient may cancel an
+ * appointment, join the virtual queue, and then be restored or transferred by
+ * staff; the appointment-linked entry and the virtual entry would both be
+ * active. Fail closed while the caller already holds the session row locks
+ * that QueueJoinService also takes, so the check cannot race a join.
+ * Subject identity mirrors the join: dependent id (on the entry or its
+ * appointment), else the self record with no dependent.
+ */
+async function assertNoActiveVirtualEntryForSubject(
+  client: PoolClient,
+  scope: ClinicScope,
+  sessionId: string,
+  appointment: LockedAppointment,
+  excludeEntryId: string,
+): Promise<void> {
+  const result = await client.query<{ id: string }>(
+    `SELECT e.id
+       FROM queue_entries e
+       LEFT JOIN appointments a
+         ON a.queue_entry_id=e.id AND a.clinic_id=e.clinic_id
+      WHERE e.clinic_id=$1 AND e.session_id=$2 AND e.source='virtual'
+        AND e.id<>$3
+        AND e.state IN ('waiting','checked_in','called','in_consultation')
+        AND ( ($4::uuid IS NOT NULL AND (e.dependent_id=$4 OR a.dependent_id=$4))
+           OR ($4::uuid IS NULL AND e.patient_id=$5
+               AND e.dependent_id IS NULL AND a.dependent_id IS NULL) )
+      LIMIT 1
+      FOR UPDATE OF e`,
+    [
+      scope.clinicId,
+      sessionId,
+      excludeEntryId,
+      appointment.dependent_id,
+      appointment.patient_id,
+    ],
+  );
+  if (result.rows[0])
+    throw new AppointmentConflictError(
+      'Patient already has an active virtual queue entry in this session',
+    );
 }
 
 async function loadBooking(
@@ -240,8 +284,8 @@ export class AppointmentRecoveryService {
         );
 
       const appointmentResult = await client.query<LockedAppointment>(
-        `SELECT id, clinic_id, doctor_id, session_id, patient_id, queue_entry_id,
-                status, scheduled_start_at, scheduled_end_at,
+        `SELECT id, clinic_id, doctor_id, session_id, patient_id, dependent_id,
+                queue_entry_id, status, scheduled_start_at, scheduled_end_at,
                 preferred_locale, contact_preference
            FROM appointments
           WHERE id=$1 AND clinic_id=$2
@@ -334,6 +378,14 @@ export class AppointmentRecoveryService {
       throw new AppointmentConflictError(
         'Appointment and linked queue entry terminal states do not match',
       );
+
+    await assertNoActiveVirtualEntryForSubject(
+      client,
+      scope,
+      appointment.session_id,
+      appointment,
+      entry.id,
+    );
 
     const restoreAndCheckIn = input.command === 'restore_and_check_in';
     let eligibilityOrder: number | null = null;
@@ -485,6 +537,14 @@ export class AppointmentRecoveryService {
       throw new AppointmentConflictError(
         'Patient already has an appointment in the target session',
       );
+
+    await assertNoActiveVirtualEntryForSubject(
+      client,
+      scope,
+      targetSessionId,
+      appointment,
+      sourceEntry.id,
+    );
 
     const targetQueue: AppointmentQueueState =
       sourceEntry.state === 'waiting' ? 'waiting' : 'checked_in';

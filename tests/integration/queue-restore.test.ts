@@ -387,3 +387,35 @@ describe('walk-in queue restore', () => {
     expect(after.rows[0].state).toBe('cancelled');
   });
 });
+
+describe('virtual queue entry restore (TAB-P1-02)', () => {
+  async function virtual(state: string, order: number, patient = ids.patient) {
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO queue_entries
+         (id,clinic_id,session_id,patient_id,state,source,registration_order)
+       VALUES($1,$2,$3,$4,$5::queue_entry_status,'virtual',$6)`,
+      [id, ids.clinic, ids.session, patient, state, order],
+    );
+    return id;
+  }
+
+  it('restores a cancelled virtual entry to waiting', async () => {
+    const id = await virtual('cancelled', 1);
+    const restored = await restore(id);
+    expect(restored.state).toBe('waiting');
+  });
+
+  it('refuses to restore when the same person has re-joined (positive control above)', async () => {
+    const cancelled = await virtual('cancelled', 1);
+    await virtual('waiting', 2);
+    await expect(restore(cancelled)).rejects.toThrow(
+      'already has an active entry',
+    );
+    const row = await pool.query(
+      `SELECT state FROM queue_entries WHERE id=$1`,
+      [cancelled],
+    );
+    expect(row.rows[0].state).toBe('cancelled');
+  });
+});

@@ -162,6 +162,16 @@ export class PatientBookingService {
           [selection.clinicId, selection.sessionId, dependentId],
         );
         if (duplicate.rowCount !== 0) throw new PatientBookingRejectedError();
+        // A virtual queue join (TAB-P1-02) has no appointment row: refuse a
+        // booking while the dependent holds an active virtual entry.
+        const virtualDuplicate = await client.query(
+          `SELECT 1 FROM queue_entries
+            WHERE session_id = $1 AND dependent_id = $2 AND state <> 'cancelled'
+            LIMIT 1`,
+          [selection.sessionId, dependentId],
+        );
+        if (virtualDuplicate.rowCount !== 0)
+          throw new PatientBookingRejectedError();
         patientId = randomUUID();
         const created = await client.query(
           `INSERT INTO patient_operational_records
@@ -220,6 +230,18 @@ export class PatientBookingService {
         }
       }
 
+      if (dependentId === null) {
+        // Same rule for self: an active virtual join (no appointment row) in
+        // this session blocks a booking for the same account record.
+        const virtualSelf = await client.query(
+          `SELECT 1 FROM queue_entries
+            WHERE session_id = $1 AND patient_id = $2 AND source = 'virtual'
+              AND state <> 'cancelled'
+            LIMIT 1`,
+          [selection.sessionId, patientId],
+        );
+        if (virtualSelf.rowCount !== 0) throw new PatientBookingRejectedError();
+      }
       const order = await client.query<{ next_order: string }>(
         `SELECT COALESCE(MAX(registration_order), 0) + 1 AS next_order
            FROM queue_entries WHERE session_id = $1`,
