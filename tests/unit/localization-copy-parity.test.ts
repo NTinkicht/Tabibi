@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { accountStrings } from '@/app/account/strings';
 import { findCopy } from '@/app/find/find-copy';
+import { inviteStrings } from '@/app/staff/invite/strings';
+import { signInStrings } from '@/app/staff/sign-in/strings';
+import { doctorCopy } from '@/modules/localization/doctor';
+import { guestHelpCopy } from '@/modules/localization/guest-help';
+import { receptionistCopy } from '@/modules/localization/receptionist';
 import { clinicSetupCopy } from '@/modules/localization/clinic-setup';
 
 // TAB-P0-14 (#1101): the French and Arabic trees of a copy catalogue must
@@ -85,6 +91,12 @@ describe('compareCopyTrees positive control', () => {
 describe.each([
   ['findCopy', findCopy],
   ['clinicSetupCopy', clinicSetupCopy],
+  ['accountStrings', accountStrings],
+  ['signInStrings', signInStrings],
+  ['inviteStrings', inviteStrings],
+  ['doctorCopy', doctorCopy],
+  ['guestHelpCopy', guestHelpCopy],
+  ['receptionistCopy', receptionistCopy],
 ] as const)('%s locale parity', (_name, copy) => {
   it('has identical keys, kinds and arity in fr and ar with no empty value', () => {
     expect(compareCopyTrees(copy.fr, copy.ar)).toEqual([]);
@@ -93,7 +105,7 @@ describe.each([
   it('keeps Arabic script out of the French tree', () => {
     // Language endonyms (for example the Arabic name of Arabic) are the only
     // legitimate exceptions and live under keys named in this allow-list.
-    const allowed = new Set(['.languageAr']);
+    const allowed = new Set(['.languageAr', '.otherLanguage']);
     expect(
       frenchLeaksArabic(copy.fr).filter(
         (p) => !allowed.has(p.split(':')[0] as string),
