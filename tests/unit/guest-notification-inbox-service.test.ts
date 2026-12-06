@@ -101,7 +101,14 @@ describe('GuestNotificationInboxService', () => {
       'FOR SHARE OF credential, entry, session',
     );
     expect(query.mock.calls[1]?.[1]).toEqual([credentialId]);
-    expect(authorize).toHaveBeenCalledWith(bearer);
+    // The inbox is a cookie-only route: it must require the status class.
+    expect(authorize).toHaveBeenCalledWith(
+      bearer,
+      undefined,
+      undefined,
+      undefined,
+      'status',
+    );
     expect(query).toHaveBeenCalledWith('COMMIT');
     expect(release).toHaveBeenCalledOnce();
   });
