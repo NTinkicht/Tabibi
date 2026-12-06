@@ -43,18 +43,24 @@ describe('public discovery SQL surface', () => {
     const selected = text
       .slice(text.lastIndexOf('SELECT clinic.id AS clinic_id'))
       .split('FROM page_clinics')[0];
-    expect(selected).toContain('clinic.address_line');
-    for (const column of [
+    // Exclusive allow-list: the complete projection must equal this list, so a
+    // wildcard (clinic.*) or any extra column (e.g. tenant_key) fails here.
+    const projection = selected
+      .replace(/^\s*SELECT\s+/, '')
+      .split(',')
+      .map((column) => column.trim().replace(/\s+/g, ' '));
+    expect(projection).toEqual([
+      'clinic.id AS clinic_id',
       'clinic.name AS clinic_name',
       'clinic.default_locale',
       'clinic.enabled_locales',
       'clinic.wilaya_code',
       'clinic.commune',
+      'clinic.address_line',
       'doctor.display_name AS doctor_display_name',
       'association.specialty_codes AS doctor_specialty_codes',
-    ]) {
-      expect(selected).toContain(column);
-    }
+    ]);
+    expect(selected).not.toContain('*');
   });
 
   it('never references patient, queue, user, contact or tenant columns', async () => {
