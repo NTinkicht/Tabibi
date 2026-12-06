@@ -7,6 +7,10 @@ import { POST as passwordPost } from '@/app/api/staff/password/route';
 import { POST as signInPost } from '@/app/api/staff/session/route';
 import { setStaffPassword } from '@/modules/identity/staff-credentials';
 import { closePool } from '@/platform/database/pool';
+import {
+  revokeOtherStaffSessions,
+  StaffAuthenticationError,
+} from '@/platform/http/staff-auth';
 
 // TAB-P0-01 (#1117): signed-in staff password change.
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 6 });
@@ -220,5 +224,37 @@ describe('POST /api/staff/password', () => {
     const bob = await login(BOB);
     // Another user's budget is unaffected.
     expect((await change(bob, valid())).status).toBe(200);
+  });
+
+  it('sign-in waits on the credential row lock, so it cannot issue a session across a password rotation', async () => {
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `SELECT 1 FROM staff_credentials WHERE user_id = $1 FOR UPDATE`,
+        [ids.alice],
+      );
+      let settled = false;
+      const pending = signIn(ALICE, OLD).then((res) => {
+        settled = true;
+        return res;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(settled).toBe(false);
+      await holder.query('COMMIT');
+      expect((await pending).status).toBe(200);
+    } finally {
+      holder.release();
+    }
+  });
+
+  it('fails closed when the caller token cannot be decoded at revocation time', async () => {
+    await expect(
+      revokeOtherStaffSessions(
+        new Request('http://localhost/x', {
+          headers: { cookie: `${COOKIE}=expired.token` },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(StaffAuthenticationError);
   });
 });

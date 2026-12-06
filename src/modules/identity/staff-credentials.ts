@@ -144,7 +144,7 @@ export async function verifyStaffPassword(
   db: Queryable,
   authSubject: string,
   password: string,
-  options?: LockoutOptions,
+  options?: LockoutOptions & { lockCredential?: boolean },
 ): Promise<VerifyResult> {
   const { max, seconds } = lockoutSettings(options);
   const attempt = password.length > PASSWORD_MAX_LENGTH * 4 ? '' : password;
@@ -160,7 +160,9 @@ export async function verifyStaffPassword(
             credential.scrypt_n, credential.scrypt_r, credential.scrypt_p
        FROM staff_credentials credential
        JOIN users ON users.id = credential.user_id
-      WHERE users.auth_subject = $1`,
+      WHERE users.auth_subject = $1${
+        options?.lockCredential ? ' FOR NO KEY UPDATE OF credential' : ''
+      }`,
     [authSubject],
   );
   const row = found.rows[0];

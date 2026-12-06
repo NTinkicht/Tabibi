@@ -160,7 +160,9 @@ export async function revokeOtherStaffSessions(
 ): Promise<void> {
   const cookie = staffSessionCookie(request);
   const claims = cookie ? decode(cookie) : null;
-  if (!claims) return;
+  // Fail closed: a token that expired between authentication and here must
+  // abort the password change (the caller rolls back), never skip the sweep.
+  if (!claims) throw new StaffAuthenticationError();
   await db.query(
     `UPDATE staff_sessions s SET revoked_at = now()
      FROM users u
@@ -174,11 +176,14 @@ export async function revokeOtherStaffSessions(
 // The revocation is bound to the signed subject, so a token can only ever
 // revoke its own session. Missing, malformed or already revoked sessions are
 // a no-op: logout is idempotent and reveals nothing about other sessions.
-export async function revokeStaffSession(request: Request): Promise<void> {
+export async function revokeStaffSession(
+  request: Request,
+  db: Queryable = getPool(),
+): Promise<void> {
   const cookie = staffSessionCookie(request);
   const claims = cookie ? decode(cookie) : null;
   if (!claims) return;
-  await getPool().query(
+  await db.query(
     `UPDATE staff_sessions s SET revoked_at = now()
      FROM users u
      WHERE u.id = s.user_id AND s.verifier = $1 AND u.auth_subject = $2
