@@ -51,6 +51,13 @@ export {
   type EtaNotificationBaselineStore,
 } from '@/modules/notification-domain/eta-notification-baseline';
 export {
+  ClinicEtaPolicyValidationError,
+  ETA_POLICY_BOUNDS,
+  PgClinicEtaPolicyStore,
+  assertValidEtaPolicy,
+  type ClinicEtaPolicyStore,
+} from '@/modules/notification-domain/clinic-eta-policy';
+export {
   EtaNotificationCoordinator,
   type EtaNotificationCoordinatorResult,
 } from '@/modules/notification-domain/eta-notification-coordinator';

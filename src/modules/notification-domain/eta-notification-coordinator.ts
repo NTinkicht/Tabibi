@@ -1,3 +1,4 @@
+import type { ClinicEtaPolicyStore } from './clinic-eta-policy';
 import type { EtaNotificationBaselineStore } from './eta-notification-baseline';
 import type {
   EtaCurrentSourceEpochs,
@@ -24,6 +25,7 @@ export class EtaNotificationCoordinator {
   constructor(
     private readonly gate: EtaNotificationGate,
     private readonly baselines: EtaNotificationBaselineStore,
+    private readonly policies?: ClinicEtaPolicyStore,
   ) {}
 
   async process(input: {
@@ -33,6 +35,9 @@ export class EtaNotificationCoordinator {
     locale?: string | null;
   }): Promise<EtaNotificationCoordinatorResult> {
     const { clinicId, latest } = input;
+    const thresholds = this.policies
+      ? await this.policies.load(clinicId)
+      : undefined;
     let baseline = await this.baselines.load(clinicId, latest.queueEntryId);
     if (baseline === null) {
       // Gate validates; an invalid snapshot is reported, never persisted.
@@ -42,6 +47,7 @@ export class EtaNotificationCoordinator {
         latest,
         currentEpochs: input.currentEpochs,
         locale: input.locale,
+        thresholds,
       });
       if (!probe.enqueued && probe.reason !== 'no_baseline') return probe;
       // The first baseline must itself be current for the authoritative epochs.
@@ -65,6 +71,7 @@ export class EtaNotificationCoordinator {
       latest,
       currentEpochs: input.currentEpochs,
       locale: input.locale,
+      thresholds,
     });
     if (!result.enqueued) return result;
     const baselineAdvanced = await this.baselines.advance(clinicId, latest);
