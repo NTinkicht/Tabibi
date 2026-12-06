@@ -567,3 +567,106 @@ describe('walk-in queue transfer', () => {
     await expect(transfer(a)).resolves.toBeDefined();
   });
 });
+
+describe('virtual-join queue transfer (TAB-P1-02, #1145)', () => {
+  async function virtualEntry(opts: { dependent?: string; state?: string }) {
+    const patient = randomUUID();
+    await pool.query(
+      `INSERT INTO patient_operational_records
+        (id,clinic_id,private_display_name,preferred_locale)
+        VALUES($1,$2,'Virtual Patient','fr')`,
+      [patient, ids.clinic],
+    );
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO queue_entries
+        (id,clinic_id,session_id,patient_id,dependent_id,state,source,registration_order)
+        VALUES($1,$2,$3,$4,$5,$6::queue_entry_status,'virtual',1)`,
+      [
+        id,
+        ids.clinic,
+        ids.session,
+        patient,
+        opts.dependent ?? null,
+        opts.state ?? 'waiting',
+      ],
+    );
+    return { id, patient };
+  }
+  async function dependent() {
+    const owner = randomUUID();
+    await pool.query(
+      `INSERT INTO users(id,auth_subject,display_name) VALUES($1,$2,'Parent')`,
+      [owner, `qr-parent-${owner}`],
+    );
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO patient_dependents(id,owner_user_id,display_name) VALUES($1,$2,'Child')`,
+      [id, owner],
+    );
+    return id;
+  }
+  const rowOf = async (id: string) =>
+    (
+      await pool.query<{
+        source: string;
+        dependent_id: string | null;
+        patient_id: string;
+        state: string;
+      }>(
+        'SELECT source,dependent_id,patient_id,state FROM queue_entries WHERE id=$1',
+        [id],
+      )
+    ).rows[0]!;
+
+  it('transfers a virtual entry keeping source and dependent subject', async () => {
+    const dep = await dependent();
+    const v = await virtualEntry({ dependent: dep });
+    const result = await transfer(v.id);
+    expect(await stateOf(v.id)).toBe('cancelled');
+    const moved = await rowOf(result.target.id);
+    expect(moved).toMatchObject({
+      source: 'virtual',
+      dependent_id: dep,
+      patient_id: v.patient,
+      state: 'waiting',
+    });
+  });
+
+  it('transfers a virtual entry of the account holder (no dependent)', async () => {
+    const v = await virtualEntry({});
+    const result = await transfer(v.id);
+    expect(await rowOf(result.target.id)).toMatchObject({
+      source: 'virtual',
+      dependent_id: null,
+    });
+  });
+
+  it('refuses when the same dependent already has an active entry in the target', async () => {
+    const dep = await dependent();
+    const v = await virtualEntry({ dependent: dep });
+    // The dependent re-joined the target session with a record of its own.
+    const other = randomUUID();
+    await pool.query(
+      `INSERT INTO patient_operational_records
+        (id,clinic_id,private_display_name,preferred_locale)
+        VALUES($1,$2,'Child','fr')`,
+      [other, ids.clinic],
+    );
+    await pool.query(
+      `INSERT INTO queue_entries
+        (id,clinic_id,session_id,patient_id,dependent_id,state,source,registration_order)
+        VALUES($1,$2,$3,$4,$5,'waiting','virtual',1)`,
+      [randomUUID(), ids.clinic, ids.target, other, dep],
+    );
+    await expect(transfer(v.id)).rejects.toThrow(
+      /already has an active queue entry/,
+    );
+    expect(await stateOf(v.id)).toBe('waiting');
+  });
+
+  it('still refuses a consulting virtual entry', async () => {
+    const v = await virtualEntry({ state: 'in_consultation' });
+    await expect(transfer(v.id)).rejects.toThrow(/Cannot transfer/);
+  });
+});
