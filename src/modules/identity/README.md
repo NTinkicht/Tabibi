@@ -135,6 +135,15 @@ and stripped from the address bar on load, and is sent only in the POST body to
 or missing token shows one neutral message and no form, a policy failure keeps
 the form and the token usable, and success links to staff sign-in.
 
+### Staff password change page (TAB-P0-01 slice 5)
+
+`/operations/password` (behind the `/operations` session middleware) posts the
+current and new password to `POST /api/staff/password`. Both are read only at
+submit and never stored, logged or placed in the URL. Fr/ar, RTL, focus on the
+error summary: a wrong current password and a policy failure keep the form, 429
+and other failures are neutral, success clears the form and says other devices
+were signed out, and a 401 returns to staff sign-in.
+
 ### Operator-issued password reset (#963, #971, #972)
 
 After verifying the patient out of band, support runs
