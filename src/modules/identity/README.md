@@ -105,6 +105,17 @@ cookie. Malformed, unknown, superseded, expired and replayed tokens are one 400
 token unconsumed. Requesting a reset (and delivering the token) is a later slice
 because it needs an approved delivery channel.
 
+### Staff recovery redemption (TAB-P0-01 slice 2)
+
+`POST /api/staff/recovery/redeem` `{ token, newPassword }` mirrors the patient route
+(same-origin, bounded strict body, 5 attempts per token, shared ingress bucket of
+600 per 15 minutes) and redeems a slice-1 staff reset token: it replaces the
+password, clears the lockout and revokes every staff session of the account, then
+answers `200 { status: "changed" }` with no cookie. Malformed, unknown,
+superseded, expired and replayed tokens are one 400 `invalid_token`; a policy
+failure is 400 `password_policy` and leaves a valid token unconsumed. The reset
+page and the operator command that issues tokens are later slices.
+
 ### Operator-issued password reset (#963, #971, #972)
 
 After verifying the patient out of band, support runs
