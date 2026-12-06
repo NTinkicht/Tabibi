@@ -130,7 +130,7 @@ Serves issue #729 and the `PRODUCT.md` "Execution and completion protocol". This
 - [COVERED] Two-clinic isolation under a synthetic clinic day | src: src/modules/queue/index.ts | test: tests/integration/release-clinic-day-isolation.test.ts :: "progresses two real clinic queues independently and rejects cross-clinic mutation" | pr: review: not audited
 - [COVERED] Container image never bakes secrets | src: Dockerfile | test: tests/unit/container-image.test.ts :: "never sets a value on a secret-looking ENV or ARG" | pr: #736 (ntk-reviewer APPROVED d89d5fea3f06)
 - [PARTIAL] Threat model delta, a penetration checklist whose cited paths are machine-checked, and a cutover/rollback runbook exist; no executed forward/rollback migration drill result is recorded | src: docs/release/release-threat-model-delta.md, docs/release/penetration-checklist.md, docs/release/deployment-cutover-rollback-runbook.md | test: tests/unit/penetration-checklist.test.ts :: "only cites paths that exist in the repository" | pr: #922 (merged; reviewer not audited)
-- [MISSING] Secret scan in CI (only `npm audit` found in `.github/workflows/ci.yml`) | src: .github/workflows/ci.yml | pr: none
+- [COVERED] Secret scan in CI over the working tree and full git history, redacted, failing the job on findings | src: .github/workflows/ci.yml, .github/gitleaks.toml | test: tests/unit/ci-secret-scan.test.ts :: "runs gitleaks over the working tree and the full git history" | pr: #999
 - [PARTIAL] Inspection of notification ciphertext at rest and post-terminal scrub: database-level constraint and scrub are tested, but the release-time inspection step is written in `docs/release/penetration-checklist.md` but no executed inspection over a real database is recorded | src: src/modules/guest-access/link-intents.ts, docs/release/penetration-checklist.md | test: tests/integration/guest-link-intents.test.ts :: "stores only envelope ciphertext, never the plaintext material" | pr: #744 (merged; reviewer not audited)
 
 ## Proposed status per row (owner decides; nothing here edits PRODUCT.md)
@@ -159,7 +159,7 @@ No row is proposed as VERIFIED: the protocol also requires per-row independent r
 
 1. (done: #742) Envelope-encrypted exchange-link outbox intents with AAD binding (P0-08).
 2. (done: #744, #746; external provider and escalation remain, see owner decision #730) Ciphertext scrub and provider worker lifecycle (P0-13).
-3. (penetration checklist done: #922; secret scan in CI remains, protected `.github/**` path) Secret scan in CI (P0-15).
+3. (done: penetration checklist #922; secret scan in CI #999, guarded by `tests/unit/ci-secret-scan.test.ts`) Secret scan in CI (P0-15).
 4. (done: French and Arabic journeys in `tests/e2e/doctor-view.spec.ts`) Doctor-facing bilingual Playwright journey (P0-14).
 5. (15-minute grace done: #748; restore-vs-cancel and priority-vs-transfer done: #759; restore-vs-call done: #761) Named restore race and terminal-grace tests (P0-07, P0-12).
 6. (done: #937, #938) Replay-receipt ciphertext retention/scrub audit (P0-06).
