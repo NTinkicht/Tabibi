@@ -299,3 +299,20 @@ describe('QueueJoinService', () => {
     });
   });
 });
+
+describe('departed doctor (TAB-P1-02)', () => {
+  it('rejects a join once the doctor has departed the clinic; joins before departure', async () => {
+    const s = await seed();
+    const a = await account();
+    const b = await account('Second');
+    await service.join(req(a, s.sessionId));
+    await pool.query(
+      `UPDATE doctor_clinics SET departed_at = now() WHERE clinic_id=$1`,
+      [s.clinicId],
+    );
+    await expect(
+      service.join(req(b, s.sessionId, { idempotencyKey: 'k-after' })),
+    ).rejects.toBeInstanceOf(QueueJoinRejectedError);
+    expect(await entryCount(s.sessionId)).toBe(1);
+  });
+});

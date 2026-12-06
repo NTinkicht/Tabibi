@@ -208,6 +208,10 @@ export class QueueTransferService {
         throw new QueueConflictError(
           'Queue entry was not found in this clinic and session',
         );
+      if (entry.source === 'virtual')
+        throw new QueueConflictError(
+          'Transferring a virtual-join entry is not supported yet; cancel it and let the patient re-join',
+        );
       if (entry.source !== 'walk_in')
         throw new QueueConflictError(
           'Appointment-backed entries are transferred through the appointment recovery route',

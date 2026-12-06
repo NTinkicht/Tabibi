@@ -179,6 +179,19 @@ export class PatientVisitRescheduleService {
         ],
       );
       if (duplicate.rows[0]) throw new PatientVisitRescheduleTargetError();
+      // A virtual queue join has no appointment row: it must also block a
+      // reschedule into the session for the same person or dependent.
+      const virtualDuplicate = await client.query(
+        `SELECT 1 FROM queue_entries
+          WHERE clinic_id = $1 AND session_id = $2 AND state <> 'cancelled'
+            AND source = 'virtual'
+            AND (($4::uuid IS NOT NULL AND dependent_id = $4::uuid)
+              OR ($4::uuid IS NULL AND dependent_id IS NULL AND patient_id = $3))
+          FOR UPDATE`,
+        [row.clinic_id, targetId, row.patient_id, row.dependent_id],
+      );
+      if (virtualDuplicate.rows[0])
+        throw new PatientVisitRescheduleTargetError();
 
       const order = await client.query<{ next_order: string }>(
         `SELECT COALESCE(MAX(registration_order), 0) + 1 AS next_order

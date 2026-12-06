@@ -430,6 +430,33 @@ describe('patient visit reschedule route', () => {
     ).toBe(200);
   });
 
+  it('refuses a move onto a session where the patient holds an active virtual queue entry', async () => {
+    const a = await login(A);
+    const me = await userId(A);
+    const first = await seedVisit(me, inDays(2));
+    const targetSession = await seedSession(inDays(4));
+    const patientId = (
+      await pool.query(`SELECT patient_id FROM appointments WHERE id = $1`, [
+        first,
+      ])
+    ).rows[0].patient_id;
+    const virtualEntry = randomUUID();
+    await pool.query(
+      `INSERT INTO queue_entries
+         (id,clinic_id,session_id,patient_id,state,source,registration_order)
+       VALUES($1,$2,$3,$4,'waiting','virtual',1)`,
+      [virtualEntry, clinic, targetSession, patientId],
+    );
+    const before = await stateOf(first);
+    expect((await reschedule(a, first, targetSession)).status).toBe(409);
+    expect(await stateOf(first)).toEqual(before);
+    // Positive control: once the virtual entry is cancelled the same move works.
+    await pool.query(`UPDATE queue_entries SET state='cancelled' WHERE id=$1`, [
+      virtualEntry,
+    ]);
+    expect((await reschedule(a, first, targetSession)).status).toBe(200);
+  });
+
   it('answers 409 once the patient has arrived or the visit ended', async () => {
     const a = await login(A);
     const me = await userId(A);

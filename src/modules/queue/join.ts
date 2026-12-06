@@ -5,6 +5,7 @@ import {
   lockActiveAccountDependentForOperation,
 } from '@/modules/account-dependent';
 import { appendAuditEvent } from '@/modules/audit';
+import { activeDoctorAssociationSql } from '@/modules/clinic/active-doctor';
 import {
   QUEUE_JOIN_ACTIVE_STATES,
   planQueueJoin,
@@ -116,8 +117,12 @@ export class QueueJoinService {
                 c.status AS clinic_status
            FROM consultation_sessions s
            JOIN clinics c ON c.id = s.clinic_id
+           JOIN doctor_clinics association
+             ON association.clinic_id = s.clinic_id
+            AND association.doctor_id = s.doctor_id
           WHERE s.id = $1
-          FOR UPDATE OF s`,
+            AND ${activeDoctorAssociationSql('association')}
+          FOR UPDATE OF s FOR SHARE OF association`,
         [sessionId],
       );
       const session = sessionResult.rows[0];
