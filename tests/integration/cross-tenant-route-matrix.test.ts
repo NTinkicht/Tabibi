@@ -168,7 +168,7 @@ async function invoke(
   routePath: string,
   cookie: string | null,
   clinicId: string = ids.clinicA,
-): Promise<number> {
+): Promise<{ status: number; text: string }> {
   const params = paramsFor(routePath, clinicId);
   const fixture = fixtures[fixtureKey(method, routePath)];
   const headers: Record<string, string> = {
@@ -187,7 +187,7 @@ async function invoke(
     }),
     { params: Promise.resolve(params) },
   );
-  return res.status;
+  return { status: res.status, text: await res.text() };
 }
 
 beforeAll(async () => {
@@ -292,11 +292,33 @@ describe('cross-tenant denial matrix over clinic-scoped routes', () => {
       )}`;
       for (const method of exported) {
         const handler = mod[method] as Handler;
-        const cross = await invoke(handler, method, routePath, cookie);
+        const { status: cross, text } = await invoke(
+          handler,
+          method,
+          routePath,
+          cookie,
+        );
         // Every request is schema-valid, so a foreign caller can only be
         // refused by the clinic membership check: exactly 403, never 400.
         expect(cross, `${method} ${routePath} cross-clinic`).toBe(403);
-        const anon = await invoke(handler, method, routePath, null);
+        // A refusal carries only the error envelope: no clinic-A identifier, no
+        // seeded clinic-A resource and no fixture value is echoed back.
+        const refusal = JSON.parse(text) as Record<string, unknown>;
+        expect(
+          Object.keys(refusal).every((k) =>
+            ['error', 'message', 'requestId'].includes(k),
+          ),
+          `${method} ${routePath} body keys ${Object.keys(refusal)}`,
+        ).toBe(true);
+        expect(refusal.error, `${method} ${routePath} error`).toBeTypeOf(
+          'string',
+        );
+        for (const leaked of [ids.clinicA, ids.sessionA, 'Doctor P']) {
+          expect(text, `${method} ${routePath} leaks ${leaked}`).not.toContain(
+            leaked,
+          );
+        }
+        const { status: anon } = await invoke(handler, method, routePath, null);
         expect(anon, `${method} ${routePath} anonymous`).toBe(401);
       }
     });
@@ -317,7 +339,7 @@ describe('cross-tenant denial matrix over clinic-scoped routes', () => {
         (m) => typeof mod[m] === 'function',
       )) {
         if (!fixtures[fixtureKey(method, routePath)]) continue;
-        const status = await invoke(
+        const { status } = await invoke(
           mod[method] as Handler,
           method,
           routePath,

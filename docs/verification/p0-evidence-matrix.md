@@ -19,7 +19,7 @@ Serves issue #729 and the `PRODUCT.md` "Execution and completion protocol". This
 - [COVERED] Password sign-in: salted hash, uniform 401, lockout | src: src/modules/identity/staff-credentials.ts, db/migrations/0045_staff_credentials.sql | test: tests/integration/staff-credentials.test.ts :: "locks after N consecutive failures, refuses the right password while locked, and resets on success"; tests/integration/staff-sign-in.test.ts :: "returns one uniform 401 for unknown user, wrong password and locked account" | pr: #733 (ntk-reviewer APPROVED 9cb4fc535092)
 - [COVERED] Cross-tenant denial on membership administration | src: src/modules/identity/index.ts | test: tests/integration/staff-membership-http-api.test.ts :: "denies non-admin staff and other clinics" | pr: review: not audited
 - [COVERED] Secure configuration fails fast | src: src/platform/config/env.ts | test: tests/unit/env.test.ts :: "fails fast when the database URL is absent" | pr: review: not audited
-- [PARTIAL] Cross-tenant IDOR matrix over all read/write routes | src: src/modules/identity/index.ts | test: tests/integration/queue-lifecycle.test.ts :: "enforces clinic isolation and one called/consulting patient under concurrent commands" | pr: review: not audited
+- [COVERED] Cross-tenant IDOR matrix over all read/write routes: every clinic-scoped staff route handler is called with a clinic-B admin session against clinic-A identifiers and refused 403 with an error-only body, anonymous 401, with a same-fixture member positive control | src: src/modules/identity/index.ts, src/platform/http/staff-auth.ts | test: tests/integration/cross-tenant-route-matrix.test.ts :: "denies cross-clinic and anonymous access on"; tests/integration/cross-tenant-route-matrix.test.ts :: "accepts the fixture requests of a member on"; tests/api/staff-route-boundary-matrix.test.ts :: "lists every discovered route module and exported handler" | pr: review: not audited
 - [COVERED] First clinic_admin bootstrap and staff invites: verifier-only token, admin-only create/revoke, cross-clinic denied | src: src/modules/identity/bootstrap-admin.ts, src/modules/identity/staff-invites.ts | test: tests/integration/staff-invites.test.ts :: "limits grantable roles: clinic_admin and unknown roles are refused" | pr: #739 (merged; ntk-reviewer verdict not audited)
 
 ## TAB-P0-02 Scheduling, availability, deterministic sessions
@@ -137,7 +137,7 @@ Serves issue #729 and the `PRODUCT.md` "Execution and completion protocol". This
 
 | Row | Proposed | Why |
 | --- | --- | --- |
-| TAB-P0-01 | VERIFY | cross-tenant IDOR matrix over all routes is PARTIAL |
+| TAB-P0-01 | VERIFY | all criteria COVERED incl. the cross-tenant IDOR matrix (see `TAB-P0-01.md`); review of pre-#600 PRs not audited |
 | TAB-P0-02 | VERIFY | all criteria COVERED but review of pre-#600 PRs not audited |
 | TAB-P0-03 | VERIFY | all COVERED; review evidence present for recent PRs only |
 | TAB-P0-04 | VERIFY | all COVERED; ready once P0-01..03 pass |
