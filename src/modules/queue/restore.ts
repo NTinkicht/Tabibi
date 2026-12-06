@@ -101,7 +101,7 @@ export class QueueRestoreService {
         throw new QueueConflictError(
           'Queue entry was not found in this clinic and session',
         );
-      if (entry.source !== 'walk_in')
+      if (entry.source !== 'walk_in' && entry.source !== 'virtual')
         throw new QueueConflictError(
           'Appointment-backed entries are restored through the appointment recovery route',
         );
@@ -109,6 +109,25 @@ export class QueueRestoreService {
         throw new QueueConflictError(
           `Cannot restore queue entry in ${entry.state}`,
         );
+      if (entry.source === 'virtual') {
+        // A cancelled virtual entry may have been re-joined: never restore a
+        // second active entry for the same person or dependent.
+        const clash = await client.query(
+          `SELECT 1 FROM queue_entries mine
+             JOIN queue_entries other
+               ON other.session_id = mine.session_id AND other.id <> mine.id
+              AND other.state <> 'cancelled'
+              AND ((mine.dependent_id IS NOT NULL AND other.dependent_id = mine.dependent_id)
+                OR (mine.dependent_id IS NULL AND other.dependent_id IS NULL
+                    AND other.patient_id = mine.patient_id))
+            WHERE mine.id = $1 AND mine.clinic_id = $2 LIMIT 1`,
+          [entryId, scope.clinicId],
+        );
+        if (clash.rowCount !== 0)
+          throw new QueueConflictError(
+            'The patient already has an active entry in this session',
+          );
+      }
 
       const target: QueueEntryState = rawInput.checkIn
         ? 'checked_in'

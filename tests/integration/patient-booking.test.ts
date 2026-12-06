@@ -361,3 +361,42 @@ describe('patient account booking', () => {
     expect((await counts()).appointments).toBe('0');
   });
 });
+
+describe('booking after a virtual queue join (TAB-P1-02)', () => {
+  it('refuses a self booking and a dependent booking when a virtual entry is active', async () => {
+    const { QueueJoinService } = await import('@/modules/queue/join');
+    const s = await seed();
+    await pool.query(
+      `UPDATE clinics SET virtual_queue_join_enabled=true WHERE id=$1`,
+      [s.clinicId],
+    );
+    const a = await account();
+    const child = await dependent(a.id);
+    const joins = new QueueJoinService(pool);
+    const base = {
+      accountUserId: a.id,
+      accountDisplayName: a.name,
+      sessionId: s.sessionId,
+      preferredLocale: 'fr' as const,
+      correlationId: 'corr-1',
+    };
+    await joins.join({ ...base, dependentId: null, idempotencyKey: 'j-self' });
+    await joins.join({ ...base, dependentId: child, idempotencyKey: 'j-kid' });
+    await expect(service.book(req(a, s.reference))).rejects.toBeInstanceOf(
+      PatientBookingRejectedError,
+    );
+    await expect(
+      service.book(
+        req(a, s.reference, { dependentId: child, idempotencyKey: 'b-kid' }),
+      ),
+    ).rejects.toBeInstanceOf(PatientBookingRejectedError);
+    expect((await pool.query('SELECT 1 FROM appointments')).rowCount).toBe(0);
+    // positive control: with the virtual entries cancelled the same bookings succeed
+    await pool.query(`UPDATE queue_entries SET state='cancelled'`);
+    await service.book(req(a, s.reference, { idempotencyKey: 'b-self' }));
+    await service.book(
+      req(a, s.reference, { dependentId: child, idempotencyKey: 'b-kid2' }),
+    );
+    expect((await pool.query('SELECT 1 FROM appointments')).rowCount).toBe(2);
+  });
+});
