@@ -4,6 +4,7 @@ import {
   INVITE_MAX_TTL_SECONDS,
   StaffInviteService,
 } from '@/modules/identity/staff-invites';
+import { requireClinicRole } from '@/modules/identity';
 import { getPool } from '@/platform/database/pool';
 import { operationalJson } from '@/platform/http/operational-response';
 import { clinicIdSchema } from '@/platform/http/scheduling-input';
@@ -32,6 +33,8 @@ const createInviteSchema = z
 const ACTOR_LIMIT = 20;
 const INGRESS_LIMIT = 200;
 const INGRESS_BUCKET = 'staff-invite-create:ingress';
+const LIST_ACTOR_LIMIT = 60;
+const LIST_INGRESS_LIMIT = 600;
 
 // G-18 (#824): a clinic_admin invites a doctor or receptionist. The token is
 // in this one response only and never logged. `cache-control: no-store` is
@@ -85,10 +88,24 @@ export async function GET(
   request: Request,
   context: Context,
 ): Promise<Response> {
-  return operationalJson(request, async () => {
+  let rateLimited = false;
+  const response = await operationalJson(request, async (requestId) => {
     const { clinicId } = await context.params;
     const scope = await authenticatedClinicScope(request, clinicId);
     clinicIdSchema.parse(scope.clinicId);
+    // Role first so non-admins spend no budget, then actor before ingress.
+    await requireClinicRole(getPool(), scope, ['clinic_admin']);
+    const withinBudget = await consumeActorThenIngress(
+      {
+        key: `staff-invite-list:actor:${keyDigest(scope.actorUserId)}`,
+        limit: LIST_ACTOR_LIMIT,
+      },
+      { key: 'staff-invite-list:ingress', limit: LIST_INGRESS_LIMIT },
+    );
+    if (!withinBudget) {
+      rateLimited = true;
+      return { status: 429, body: { error: 'rate_limited', requestId } };
+    }
     const invites = await new StaffInviteService(getPool()).listOpen(scope);
     return {
       status: 200,
@@ -104,4 +121,7 @@ export async function GET(
       },
     };
   });
+  if (rateLimited)
+    response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));
+  return response;
 }
