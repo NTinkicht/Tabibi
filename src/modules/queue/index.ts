@@ -1115,3 +1115,10 @@ export function publicQueueEntry(entry: StaffWaitingEntry) {
 }
 
 export { QueueDeferService, type QueueDeferInput } from '@/modules/queue/defer';
+export {
+  QueueJoinRefusedError,
+  QueueJoinRejectedError,
+  QueueJoinService,
+  type QueueJoinRequest,
+  type QueueJoinResult,
+} from '@/modules/queue/join';
