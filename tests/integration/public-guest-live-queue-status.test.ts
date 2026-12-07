@@ -1500,4 +1500,39 @@ describe('WU93 guest-safe session closure status', () => {
       eta: null,
     });
   });
+
+  it('never counts an earlier-registered waiting guest ahead of a checked-in guest and publishes no ETA or position for waiting', async () => {
+    const earlierWaiting = await createBooking('7101');
+    const laterCheckedIn = await createBooking('7102', earlierWaiting);
+    await openSession(earlierWaiting);
+    await pool.query(
+      `UPDATE consultation_sessions SET declared_delay_minutes=10, delay_updated_at=$2 WHERE id=$1`,
+      [earlierWaiting.sessionId, now],
+    );
+    const checkIn = new PublicGuestBookingCheckInService(pool, () => now);
+    await checkIn.checkIn(laterCheckedIn.bearer, 'tab-p0-10-7102');
+
+    const service = new PublicGuestLiveQueueStatusService(pool, () => now);
+    // Waiting is provisional: no ETA, no patientsAhead, even with a declared delay.
+    await expect(service.get(earlierWaiting.bearer)).resolves.toMatchObject({
+      queueState: 'waiting',
+      eta: null,
+    });
+    // The checked-in guest registered later is not queued behind the waiting one.
+    const checkedIn = await service.get(laterCheckedIn.bearer);
+    expect(checkedIn.queueState).toBe('checked_in');
+    expect(checkedIn.eta).toMatchObject({
+      patientsAhead: 0,
+      minWaitMinutes: 10,
+      maxWaitMinutes: 10,
+      delayStatus: 'declared',
+    });
+
+    // Positive control: once the earlier guest checks in, the order is by
+    // check-in eligibility and it now has exactly one guest ahead.
+    await checkIn.checkIn(earlierWaiting.bearer, 'tab-p0-10-7101');
+    const promoted = await service.get(earlierWaiting.bearer);
+    expect(promoted.queueState).toBe('checked_in');
+    expect(promoted.eta).toMatchObject({ patientsAhead: 1 });
+  });
 });
