@@ -55,6 +55,7 @@ type Handler = (
 const ACCOUNT_OWNED: Record<string, readonly Method[]> = {
   bookings: ['POST'],
   'queue-joins': ['POST'],
+  'queue-joins/[entryId]/withdraw': ['POST'],
   dependents: ['GET', 'POST'],
   'dependents/[dependentId]': ['GET', 'PATCH'],
   'dependents/[dependentId]/archive': ['POST'],
@@ -190,8 +191,8 @@ describe('patient route inventory', () => {
           (a, b) => HTTP_METHODS.indexOf(a) - HTTP_METHODS.indexOf(b),
         );
     expect(discovered).toEqual(classified);
-    expect(all).toHaveLength(16);
-    expect(mutations).toHaveLength(10);
+    expect(all).toHaveLength(17);
+    expect(mutations).toHaveLength(11);
   });
 });
 

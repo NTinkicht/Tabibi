@@ -27,6 +27,10 @@ import {
 import { StatisticsWindowError } from '@/modules/clinic-statistics';
 import { QueueConflictError, QueueValidationError } from '@/modules/queue';
 import {
+  QueueJoinWithdrawalConflictError,
+  QueueJoinWithdrawalNotFoundError,
+} from '@/modules/queue/join-withdrawal';
+import {
   PatientVisitCancellationConflictError,
   PatientVisitHistoryValidationError,
   PatientVisitNotFoundError,
@@ -102,7 +106,8 @@ export async function operationalJson(
       error instanceof NotificationDeadLetterNotFoundError ||
       error instanceof AccountDependentNotFoundError ||
       error instanceof SavedDoctorNotFoundError ||
-      error instanceof PatientVisitNotFoundError
+      error instanceof PatientVisitNotFoundError ||
+      error instanceof QueueJoinWithdrawalNotFoundError
     ) {
       status = 404;
       code = 'not_found';
@@ -128,6 +133,7 @@ export async function operationalJson(
       error instanceof AppointmentConflictError ||
       error instanceof SessionConflictError ||
       error instanceof QueueConflictError ||
+      error instanceof QueueJoinWithdrawalConflictError ||
       error instanceof ScheduleCollisionError ||
       error instanceof ScheduleTemplateOccurrenceConflictError ||
       error instanceof ClinicClosureConflictError ||
