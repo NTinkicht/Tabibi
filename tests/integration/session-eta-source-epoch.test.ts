@@ -267,6 +267,46 @@ describe('session eta_source_epoch (real PostgreSQL)', () => {
     expect((await epochs())[ids.session]).toBe(before + 1);
   });
 
+  it('loses no bump when independent source changes commit in parallel', async () => {
+    await sessionCommand('open');
+    const entries: string[] = [];
+    for (let i = 0; i < 6; i += 1)
+      entries.push(await register(`Parallel ${i}`));
+    const before = (await epochs())[ids.session]!;
+    await Promise.all(entries.map((id) => entryCommand(id, 'check_in')));
+    const states = await pool.query(
+      `SELECT state FROM queue_entries WHERE id = ANY($1::uuid[])`,
+      [entries],
+    );
+    expect(states.rows.every((r) => r.state === 'checked_in')).toBe(true);
+    expect((await epochs())[ids.session]).toBe(before + entries.length);
+    expect((await epochs())[ids.other]).toBe(0);
+  });
+
+  it('neither deadlocks nor loses a bump for opposite-direction transfers', async () => {
+    await sessionCommand('open');
+    const a = await register('Transfer A');
+    const b = await register('Transfer B');
+    await pool.query(`UPDATE queue_entries SET session_id=$2 WHERE id=$1`, [
+      b,
+      ids.other,
+    ]);
+    const before = await epochs();
+    await Promise.all([
+      pool.query(`UPDATE queue_entries SET session_id=$2 WHERE id=$1`, [
+        a,
+        ids.other,
+      ]),
+      pool.query(`UPDATE queue_entries SET session_id=$2 WHERE id=$1`, [
+        b,
+        ids.session,
+      ]),
+    ]);
+    const after = await epochs();
+    expect(after[ids.session]).toBe(before[ids.session]! + 2);
+    expect(after[ids.other]).toBe(before[ids.other]! + 2);
+  });
+
   it('rolls the epoch back with a rolled-back transaction', async () => {
     await sessionCommand('open');
     const before = await epochs();
