@@ -286,4 +286,31 @@ describe('EtaPublicationClaimService (real PostgreSQL)', () => {
     expect(new Set(results.map((r) => r.claimId)).size).toBe(1);
     expect(await claimCount()).toBe(1);
   });
+
+  it('returns the existing claim to a fresh pool and service after a restart', async () => {
+    await openSession();
+    const entry = await register('Svc restart');
+    const target = {
+      clinicId: ids.clinic,
+      sessionId: ids.session,
+      entryId: entry,
+    };
+    const first = await svc().publish(target, async () => snap());
+    expect(first.outcome).toBe('created');
+    const restarted = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 2,
+    });
+    try {
+      const again = await new EtaPublicationClaimService(restarted).publish(
+        target,
+        async () => snap(),
+      );
+      expect(again.outcome).toBe('existing');
+      expect(again.claimId).toBe(first.claimId);
+    } finally {
+      await restarted.end();
+    }
+    expect(await claimCount()).toBe(1);
+  });
 });
