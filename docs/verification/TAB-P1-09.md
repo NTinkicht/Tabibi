@@ -29,7 +29,7 @@ Already covered before this change for entry rows only: `queue-defer.test.ts` "r
 | Nonduplicate fresh tail | COVERED | "gives concurrent defers of different entries unique tails" |
 | No priority leak | COVERED | "does not preserve priority and compacts the remaining cohort"; unit "never preserves a previous priority slot" |
 | Defer vs call, start, close, cancel, transfer on PostgreSQL | COVERED | "serializes defer against a concurrent call ...", "settles defer against start_consultation ...", "never lets a session close succeed while a deferred entry is still active", "settles defer against session cancel coherently ...", "settles defer against transfer so the entry is active in exactly one session" |
-| Cross-clinic race and isolation | PARTIAL | "is isolated across clinics" and the HTTP denial in `cross-tenant-sessions-queue.test.ts` cover refusal; no concurrent cross-clinic defer race is exercised. Not added: scope limited to state refusals |
+| Cross-clinic race and isolation | COVERED (#1185) | "is isolated across clinics" and the HTTP denial in `cross-tenant-sessions-queue.test.ts` cover sequential refusal. `queue-defer-cross-clinic-race.test.ts` (real PostgreSQL) races same-actor, same-key defers in two clinics against a clinic B admin addressing clinic A's entry (through A's session and through B's own): each clinic's defer moves only its own entry, each session version advances by one, receipts and `queue_entry.defer` audit rows stay per clinic, the racers are refused with the not-found errors and leave nothing, and a same-key replay in each clinic returns that clinic's own receipt. Positive control: the same admin defers in its own clinic in the same race |
 | Exactly-once retries | COVERED | "replays idempotently and rejects a reused key for a different command", "applies two concurrent same-key defers exactly once" |
 | Linked appointment stays checked-in | COVERED | "keeps the linked appointment checked_in for checked_in and called entries" |
 | ETA / notification stream version and source epoch recompute | COVERED for version and epoch; PARTIAL for notifications | version and epoch in "moves a checked_in entry ..."; withdrawal of an undelivered `patient_called` intent in "withdraws an undelivered patient_called intent ..."; no test asserts a notification stream version bump |
@@ -39,5 +39,5 @@ Already covered before this change for entry rows only: `queue-defer.test.ts` "r
 ## Not run or still open
 
 - Playwright (`reception-console-defer.spec.ts`) was not run locally.
-- Gaps: concurrent cross-clinic defer race (PARTIAL), notification stream version bump (PARTIAL).
+- Gaps: notification stream version bump (PARTIAL). The concurrent cross-clinic defer race was added by #1185.
 - Promotion of TAB-P1-09 to VERIFIED needs an independent non-author review of an exact head and TAB-P0-04, 05, 07, 09, 10, 11 and 13 VERIFIED.
