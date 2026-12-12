@@ -4,6 +4,7 @@ import {
   QueueJoinRejectedError,
   QueueJoinService,
 } from '@/modules/queue/join';
+import { PatientQueueJoinListService } from '@/modules/queue/join-list';
 import { getPool } from '@/platform/database/pool';
 import { operationalJson } from '@/platform/http/operational-response';
 import { authenticatedPatient } from '@/platform/http/patient-auth';
@@ -69,6 +70,42 @@ export async function POST(request: Request): Promise<Response> {
         };
       throw error;
     }
+  });
+  if (rateLimited)
+    response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));
+  return response;
+}
+
+// TAB-P1-02 slice 4: read-only list of the signed-in patient's own active
+// virtual entries (self and active owned dependents). The owner always comes
+// from the session; no owner identifier or filter is read from the request.
+const LIST_ACCOUNT_LIMIT = 60;
+const LIST_INGRESS_LIMIT = 600;
+const listQuerySchema = z.object({}).strict();
+
+export async function GET(request: Request): Promise<Response> {
+  let rateLimited = false;
+  const response = await operationalJson(request, async () => {
+    const patient = await authenticatedPatient(request);
+    // Account first: a throttled account must not drain the shared ingress budget.
+    const withinBudget = await consumeActorThenIngress(
+      {
+        key: `patient-queue-joins-list:account:${keyDigest(patient.userId)}`,
+        limit: LIST_ACCOUNT_LIMIT,
+      },
+      { key: 'patient-queue-joins-list:ingress', limit: LIST_INGRESS_LIMIT },
+    );
+    if (!withinBudget) {
+      rateLimited = true;
+      return { status: 429, body: { error: 'rate_limited' } };
+    }
+    listQuerySchema.parse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    const queueJoins = await new PatientQueueJoinListService(getPool()).list(
+      patient.userId,
+    );
+    return { status: 200, body: { queueJoins } };
   });
   if (rateLimited)
     response.headers.set('retry-after', String(SIGN_IN_RATE_WINDOW_SECONDS));

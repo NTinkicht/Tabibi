@@ -54,7 +54,7 @@ type Handler = (
 // one, must be classified here, which pulls it into the boundary matrix.
 const ACCOUNT_OWNED: Record<string, readonly Method[]> = {
   bookings: ['POST'],
-  'queue-joins': ['POST'],
+  'queue-joins': ['GET', 'POST'],
   'queue-joins/[entryId]/withdraw': ['POST'],
   dependents: ['GET', 'POST'],
   'dependents/[dependentId]': ['GET', 'PATCH'],
@@ -191,7 +191,7 @@ describe('patient route inventory', () => {
           (a, b) => HTTP_METHODS.indexOf(a) - HTTP_METHODS.indexOf(b),
         );
     expect(discovered).toEqual(classified);
-    expect(all).toHaveLength(17);
+    expect(all).toHaveLength(18);
     expect(mutations).toHaveLength(11);
   });
 });
