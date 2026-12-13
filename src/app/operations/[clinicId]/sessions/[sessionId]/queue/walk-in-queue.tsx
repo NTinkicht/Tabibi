@@ -320,13 +320,14 @@ export function WalkInQueue({
           t.queueStatuses[body.entry.state] ?? '',
         ),
       );
-      // The restore API only covers walk-in cancel/no-show outcomes.
+      // The restore API only covers walk-in and virtual cancel/no-show outcomes
+      // (src/modules/queue/restore.ts); appointment-backed ones use recovery.
       // Keep the pre-mutation row on purpose: restoreLast() reads only its id,
       // ticket label and private display name (identity, never state), and the
       // command response's entry is not guaranteed to carry the display name.
       setRestorable(
         (body.entry.state === 'cancelled' || body.entry.state === 'no_show') &&
-          (entry as unknown as ConsoleEntry).origin === 'walk_in'
+          (entry as unknown as ConsoleEntry).origin !== 'appointment'
           ? entry
           : null,
       );

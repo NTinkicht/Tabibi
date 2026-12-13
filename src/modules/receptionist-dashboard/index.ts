@@ -48,8 +48,8 @@ export interface ReceptionistDashboardEntry {
   privateDisplayName: string;
   preferredLocale: 'ar' | 'fr';
   hasContact: boolean;
-  /** Staff-only: whether the entry is backed by an appointment. */
-  origin: 'appointment' | 'walk_in';
+  /** Staff-only: linked appointment, patient-initiated virtual join, or walk-in. */
+  origin: 'appointment' | 'virtual' | 'walk_in';
   /** Staff-only ISO instant of the linked appointment start, else null. */
   appointmentStartsAt: string | null;
   activeConsultationRemainingMinutes: number | null;
@@ -105,6 +105,7 @@ type Row = {
   appointment_id: string | null;
   appointment_starts_at: Date | null;
   in_consultation_started_at: Date | null;
+  entry_source: string | null;
 };
 
 /** Private receptionist projection. Never reuse this query for public displays. */
@@ -149,7 +150,7 @@ export class ReceptionistDashboardService {
                 entry.id AS entry_id, entry.state AS entry_state,
                 entry.registration_order, entry.eligibility_order,
                 entry.priority_order, entry.public_display_label,
-                entry.in_consultation_started_at,
+                entry.in_consultation_started_at, entry.source AS entry_source,
                 patient.private_display_name, patient.preferred_locale,
                 (patient.contact_phone IS NOT NULL OR patient.contact_email IS NOT NULL) AS has_contact,
                 appointment.id AS appointment_id,
@@ -386,7 +387,9 @@ export class ReceptionistDashboardService {
             hasContact: row.has_contact!,
             origin: (row.appointment_id !== null
               ? 'appointment'
-              : 'walk_in') as 'appointment' | 'walk_in',
+              : row.entry_source === 'virtual'
+                ? 'virtual'
+                : 'walk_in') as 'appointment' | 'virtual' | 'walk_in',
             appointmentStartsAt:
               row.appointment_starts_at?.toISOString() ?? null,
             activeConsultationRemainingMinutes:
