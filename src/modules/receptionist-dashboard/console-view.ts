@@ -24,7 +24,7 @@ export interface ConsoleEntry {
   privateDisplayName: string;
   preferredLocale: 'ar' | 'fr';
   hasContact: boolean;
-  origin: 'appointment' | 'walk_in';
+  origin: 'appointment' | 'virtual' | 'walk_in';
   appointmentStartsAt: string | null;
   activeConsultationRemainingMinutes: number | null;
   eta: { minWaitMinutes: number; maxWaitMinutes: number } | null;

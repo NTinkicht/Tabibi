@@ -122,6 +122,7 @@ export const receptionistCopy = {
     moreActionsFor: 'Plus d’actions pour {ticket}',
     appointmentMeta: 'Rendez-vous {time}',
     walkInMeta: 'Sans rendez-vous',
+    virtualJoinMeta: 'Rejoint à distance',
     phoneOnFile: 'Téléphone enregistré',
     queueStatuses: {
       waiting: 'En attente',
@@ -281,6 +282,7 @@ export const receptionistCopy = {
     moreActionsFor: 'إجراءات أخرى لـ {ticket}',
     appointmentMeta: 'موعد {time}',
     walkInMeta: 'بدون موعد',
+    virtualJoinMeta: 'انضم عن بُعد',
     phoneOnFile: 'الهاتف مسجّل',
     queueStatuses: {
       waiting: 'في الانتظار',

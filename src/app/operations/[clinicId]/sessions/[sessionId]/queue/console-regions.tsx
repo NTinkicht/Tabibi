@@ -54,6 +54,9 @@ function entryMeta(entry: ConsoleEntry, h: RegionHandlers): string {
       { hour: '2-digit', minute: '2-digit', timeZone: h.timezone },
     );
     parts.push(h.t.appointmentMeta.replace('{time}', time));
+  } else if (entry.origin === 'virtual') {
+    // TAB-P1-02: a remote join is never a check-in; staff see it as such.
+    parts.push(h.t.virtualJoinMeta);
   } else {
     parts.push(h.t.walkInMeta);
   }
@@ -67,7 +70,8 @@ function ReasonPanel({ row, h }: { row: ConsoleRow; h: RegionHandlers }) {
   const [target, setTarget] = useState('');
   const { entry } = row;
   const canTransfer =
-    entry.origin === 'walk_in' &&
+    // Transfer serves walk-in and virtual entries (src/modules/queue/transfer.ts).
+    entry.origin !== 'appointment' &&
     TRANSFERABLE.includes(entry.state) &&
     h.transferTargets.length > 0;
   if (row.actions.panel.length === 0 && !canTransfer) return null;
