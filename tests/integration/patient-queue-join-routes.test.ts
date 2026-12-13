@@ -10,6 +10,7 @@ import { POST as withdrawPost } from '@/app/api/patient/queue-joins/[entryId]/wi
 import { POST as signInPost } from '@/app/api/patient/session/route';
 import { registerPatientAccount } from '@/modules/identity/patient-credentials';
 import { closePool, getPool } from '@/platform/database/pool';
+import { createStaffSessionToken } from '@/platform/http/staff-auth';
 
 // TAB-P1-02 verification: the real route handlers for patient virtual queue
 // join, list and withdraw against PostgreSQL (policy, auth, origin, idempotency,
@@ -271,5 +272,43 @@ describe('patient virtual queue join routes', () => {
     expect(await state()).toBe('cancelled');
     expect((await withdraw(a, id)).status).toBe(200);
     expect((await (await list(a)).json()).queueJoins).toHaveLength(0);
+  });
+
+  it('refuses wrong-credential cookies (staff token, garbage) on join, list and withdraw with zero writes', async () => {
+    await setPolicy(true);
+    const a = await login(A);
+    const id = (await (await join(a)).json()).queueEntry.id as string;
+    await pool.query(
+      `INSERT INTO users(id,auth_subject,display_name) VALUES(gen_random_uuid(),'staff.join@example.test','Staff')`,
+    );
+    const staff = await createStaffSessionToken(
+      'staff.join@example.test',
+      new Date(Date.now() + 3600_000),
+    );
+    const bad = [
+      'tabibi_patient_session=garbage',
+      `tabibi_patient_session=${staff}`,
+      `tabibi_staff_session=${staff}`,
+    ];
+    for (const c of bad) {
+      expect((await join(c, undefined, { key: 'wrong-cred' })).status).toBe(
+        401,
+      );
+      expect((await list(c)).status).toBe(401);
+      expect((await withdraw(c, id)).status).toBe(401);
+    }
+    // zero writes: still exactly the owner's one waiting entry
+    expect(await count('queue_entries')).toBe(1);
+    expect(
+      (
+        await pool.query(
+          `SELECT state::text AS s FROM queue_entries WHERE id=$1`,
+          [id],
+        )
+      ).rows[0].s,
+    ).toBe('waiting');
+    // positive control: the patient cookie with the very same request shapes succeeds
+    expect((await list(a)).status).toBe(200);
+    expect((await withdraw(a, id)).status).toBe(200);
   });
 });
