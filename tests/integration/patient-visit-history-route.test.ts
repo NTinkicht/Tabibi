@@ -257,6 +257,18 @@ describe('patient visit history route', () => {
     ).toEqual([recent]);
   });
 
+  // Cutoff of each fixed instant per session zone; `default` is the UTC result.
+  const FIXED_CUTOFFS_UTC: Record<string, Record<string, string>> = {
+    '2026-07-15T12:00:00Z': { default: '2024-07-15T12:00:00.000Z' },
+    '2026-03-29T12:00:00Z': {
+      default: '2024-03-29T12:00:00.000Z',
+      'Europe/Paris': '2024-03-29T13:00:00.000Z',
+    },
+    '2028-02-29T00:30:00Z': {
+      default: '2026-02-28T00:30:00.000Z',
+      'America/New_York': '2026-03-01T00:30:00.000Z',
+    },
+  };
   // TAB-P1-04 DST clause: the cutoff `now() - make_interval(months => 24)` is
   // evaluated in the database session time zone.
   it.each(['Africa/Algiers', 'Europe/Paris', 'America/New_York'])(
@@ -290,28 +302,24 @@ describe('patient visit history route', () => {
         expect(listed).toContain(inside);
         expect(listed).not.toContain(outside);
 
-        // Same transaction, so now() is stable: a zone moves the cutoff by at
-        // most the one-hour DST edge relative to UTC.
-        const client = await zoned.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(`SET LOCAL TimeZone='UTC'`);
-          const utc = await client.query<{ c: Date }>(
-            `SELECT now() - make_interval(months => $1::int) AS c`,
-            [VISIT_HISTORY_RETENTION_MONTHS],
-          );
-          await client.query(`SELECT set_config('TimeZone', $1, true)`, [zone]);
-          const local = await client.query<{ c: Date }>(
-            `SELECT now() - make_interval(months => $1::int) AS c`,
-            [VISIT_HISTORY_RETENTION_MONTHS],
-          );
-          await client.query('ROLLBACK');
-          expect(
-            Math.abs(local.rows[0]!.c.getTime() - utc.rows[0]!.c.getTime()),
-          ).toBeLessThanOrEqual(60 * 60_000);
-        } finally {
-          client.release();
-        }
+        // Fixed instants (not now(), so the result is date independent): the
+        // same expression on a known instant pins the zone effect, including
+        // the one-hour DST edge and the leap-day clamp (2028-02-29).
+        const fixed = await zoned.query<{ t: string; c: Date }>(
+          `SELECT t::text, t::timestamptz - make_interval(months => $1::int) AS c
+             FROM unnest($2::text[]) t ORDER BY t`,
+          [VISIT_HISTORY_RETENTION_MONTHS, Object.keys(FIXED_CUTOFFS_UTC)],
+        );
+        expect(
+          Object.fromEntries(fixed.rows.map((r) => [r.t, r.c.toISOString()])),
+        ).toEqual(
+          Object.fromEntries(
+            Object.entries(FIXED_CUTOFFS_UTC).map(([t, byZone]) => [
+              t,
+              byZone[zone] ?? byZone.default,
+            ]),
+          ),
+        );
       } finally {
         await zoned.end();
       }
