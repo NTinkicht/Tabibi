@@ -21,7 +21,8 @@ gives `state`, orders, `publicDisplayLabel`, `privateDisplayName`, `preferredLoc
 queue list (`StaffQueueEntry`) does not either. Before rendering appointment metadata the
 implementation must add, in the same PR or a preceding one:
 
-- `origin: 'appointment' | 'walk_in'` and `appointmentStartsAt: string | null` (ISO, clinic
+- `origin: 'appointment' | 'virtual' | 'walk_in'` (`virtual` = patient-initiated join, TAB-P1-02,
+  shown as "Rejoint à distance" / "انضم عن بُعد" and never treated as a check-in) and `appointmentStartsAt: string | null` (ISO, clinic
   time zone applied only for display) on `ReceptionistDashboardEntry`, derived server-side from
   the linked appointment;
 - clinic-scoped tests: staff of another clinic cannot read it (existing cross-tenant matrix

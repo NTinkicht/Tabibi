@@ -294,6 +294,42 @@ test('console: appointment-backed entries get neither Transfer nor Restore', asy
   await expect(page.locator('.lastAction').getByRole('button')).toHaveCount(0);
 });
 
+for (const [locale, meta] of [
+  ['fr', 'Rejoint à distance'],
+  ['ar', 'انضم عن بُعد'],
+] as const) {
+  test(`console ${locale}: a virtual join is shown as remote and keeps Transfer and Restore`, async ({
+    page,
+  }) => {
+    await authenticate(page);
+    const posts: Post[] = [];
+    let current = 'checked_in';
+    await mockApi(
+      page,
+      {
+        entries: () => [entry(current, 'virtual')],
+        onPost: (path) => {
+          current = path.endsWith('/restore') ? 'waiting' : 'no_show';
+          return { status: 200, json: { entry: entry(current, 'virtual') } };
+        },
+      },
+      posts,
+    );
+    await page.goto(
+      `/operations/${clinicId}/sessions/${sessionId}/queue?locale=${locale}`,
+    );
+    const c = copy[locale];
+    await expect(page.locator('main')).toContainText(meta);
+    await page.getByRole('button', { name: c.more }).click();
+    await expect(page.locator('.rowPanel select')).toHaveCount(1);
+    await page.locator('.rowPanel input').fill('absent');
+    await page.getByRole('button', { name: c.noShow }).click();
+    await expect(
+      page.locator('.lastAction').getByRole('button', { name: c.restore }),
+    ).toHaveCount(1);
+  });
+}
+
 test('console: prioritising another entry clears the Restore target', async ({
   page,
 }) => {

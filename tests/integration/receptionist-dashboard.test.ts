@@ -540,6 +540,38 @@ describe('receptionist dashboard read model', () => {
     expect(snapshot.entries).toHaveLength(2);
   });
 
+  it('projects a patient-initiated virtual join as origin virtual, never walk-in (TAB-P1-02)', async () => {
+    const queue = new QueueService(pool);
+    const walkIn = await queue.registerWalkIn(scope, ids.sessionA, {
+      privateDisplayName: 'Walk In',
+      preferredLocale: 'fr',
+      idempotencyKey: 'origin-vw',
+      correlationId: 'origin-vw',
+    });
+    const remote = await queue.registerWalkIn(scope, ids.sessionA, {
+      privateDisplayName: 'Remote',
+      preferredLocale: 'ar',
+      idempotencyKey: 'origin-v',
+      correlationId: 'origin-v',
+    });
+    await pool.query(`UPDATE queue_entries SET source='virtual' WHERE id=$1`, [
+      remote.entry.id,
+    ]);
+    const snapshot = await new ReceptionistDashboardService(pool).getSnapshot(
+      scope,
+      ids.sessionA,
+    );
+    const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
+    expect(byId.get(remote.entry.id)).toMatchObject({
+      origin: 'virtual',
+      appointmentStartsAt: null,
+    });
+    expect(byId.get(walkIn.entry.id)).toMatchObject({
+      origin: 'walk_in',
+      appointmentStartsAt: null,
+    });
+  });
+
   it('denies wrong roles and treats a cross-clinic session as absent', async () => {
     await pool.query(
       `UPDATE clinic_memberships SET role='doctor' WHERE clinic_id=$1 AND user_id=$2`,
