@@ -15,6 +15,8 @@ export type ClinicProfile = {
   commune: string | null;
   addressLine: string | null;
   queueDeferEnabled: boolean;
+  virtualQueueJoinEnabled: boolean;
+  virtualQueueJoinCapacity: number | null;
 };
 
 export type ProfileForm = {
@@ -26,13 +28,21 @@ export type ProfileForm = {
   commune: string;
   addressLine: string;
   queueDeferEnabled: boolean;
+  virtualQueueJoinEnabled: boolean;
+  // Text so the field can be empty (no limit); parsed by buildProfilePatch.
+  virtualQueueJoinCapacity: string;
 };
+
+// Mirrors QUEUE_JOIN_CAPACITY_MAX (src/modules/queue/join-contract.ts); the
+// server schema stays the authority and refuses anything outside 1..max.
+export const VIRTUAL_JOIN_CAPACITY_MAX = 1000;
 
 export type ProfileError =
   | 'name_required'
   | 'timezone_required'
   | 'locale_required'
   | 'default_locale_not_offered'
+  | 'capacity_invalid'
   | 'unchanged';
 
 export type ProfilePatchResult =
@@ -49,7 +59,21 @@ export function formFromProfile(profile: ClinicProfile): ProfileForm {
     commune: profile.commune ?? '',
     addressLine: profile.addressLine ?? '',
     queueDeferEnabled: profile.queueDeferEnabled,
+    virtualQueueJoinEnabled: profile.virtualQueueJoinEnabled,
+    virtualQueueJoinCapacity:
+      profile.virtualQueueJoinCapacity === null
+        ? ''
+        : String(profile.virtualQueueJoinCapacity),
   };
+}
+
+// '' means no limit. Anything else must be a whole number in 1..max.
+function parseCapacity(value: string): number | null | undefined {
+  const text = value.trim();
+  if (text === '') return null;
+  if (!/^[0-9]+$/.test(text)) return undefined;
+  const n = Number(text);
+  return n >= 1 && n <= VIRTUAL_JOIN_CAPACITY_MAX ? n : undefined;
 }
 
 function textOrNull(value: string): string | null {
@@ -71,6 +95,8 @@ export function buildProfilePatch(
     return { ok: false, error: 'locale_required' };
   if (!form.enabledLocales.includes(form.defaultLocale))
     return { ok: false, error: 'default_locale_not_offered' };
+  const capacity = parseCapacity(form.virtualQueueJoinCapacity);
+  if (capacity === undefined) return { ok: false, error: 'capacity_invalid' };
 
   const body: Record<string, unknown> = {};
   if (name !== initial.name) body.name = name;
@@ -107,6 +133,12 @@ export function buildProfilePatch(
   // TAB-P1-09: the clinic policy that lets reception defer a patient.
   if (form.queueDeferEnabled !== initial.queueDeferEnabled)
     body.queueDeferEnabled = form.queueDeferEnabled;
+
+  // TAB-P1-02: virtual queue joining, off by default; null capacity = no limit.
+  if (form.virtualQueueJoinEnabled !== initial.virtualQueueJoinEnabled)
+    body.virtualQueueJoinEnabled = form.virtualQueueJoinEnabled;
+  if (capacity !== initial.virtualQueueJoinCapacity)
+    body.virtualQueueJoinCapacity = capacity;
 
   if (Object.keys(body).length === 0) return { ok: false, error: 'unchanged' };
   return { ok: true, body };

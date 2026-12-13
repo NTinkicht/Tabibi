@@ -17,6 +17,9 @@ const copy = {
     languages: 'Langues proposées',
     defaultLanguage: 'Langue par défaut',
     deferEnable: 'Autoriser l’accueil à reporter un patient',
+    virtualEnable: 'Autoriser les patients à rejoindre la file à distance',
+    virtualCapacity: 'Nombre maximal d’inscriptions à distance',
+    capacityInvalid: 'Indiquez un nombre entier de 1 à 1000, ou laissez vide.',
     save: 'Enregistrer',
     saved: 'Modifications enregistrées.',
     unchanged: 'Aucune modification à enregistrer.',
@@ -41,6 +44,9 @@ const copy = {
     languages: 'اللغات المعروضة',
     defaultLanguage: 'اللغة الافتراضية',
     deferEnable: 'السماح للاستقبال بتأجيل مريض',
+    virtualEnable: 'السماح للمرضى بالانضمام إلى القائمة عن بُعد',
+    virtualCapacity: 'الحد الأقصى للتسجيلات عن بُعد',
+    capacityInvalid: 'أدخل عددًا صحيحًا من 1 إلى 1000، أو اتركه فارغًا.',
     save: 'حفظ',
     saved: 'تم حفظ التعديلات.',
     unchanged: 'لا توجد تعديلات للحفظ.',
@@ -65,6 +71,8 @@ const clinic = {
   wilayaCode: null,
   commune: null,
   addressLine: null,
+  virtualQueueJoinEnabled: false,
+  virtualQueueJoinCapacity: null,
 };
 
 async function setup(
@@ -206,6 +214,44 @@ for (const locale of ['fr', 'ar'] as const) {
         { method: 'PATCH', path: '', body: { queueDeferEnabled: true } },
       ]);
       await expect(box).toBeChecked();
+    });
+
+    test('the virtual join switch and capacity send only their own fields', async ({
+      page,
+    }) => {
+      const { calls } = await setup(page);
+      await page.goto(url);
+      const box = page.getByLabel(t.virtualEnable);
+      await expect(box).not.toBeChecked();
+      await expect(page.getByLabel(t.virtualCapacity)).toHaveValue('');
+      await box.check();
+      await page.getByLabel(t.virtualCapacity).fill('30');
+      await page.getByRole('button', { name: t.save }).click();
+      await expect(
+        page.getByRole('status').filter({ hasText: t.saved }),
+      ).toBeVisible();
+      expect(profileCalls(calls)).toEqual([
+        {
+          method: 'PATCH',
+          path: '',
+          body: { virtualQueueJoinEnabled: true, virtualQueueJoinCapacity: 30 },
+        },
+      ]);
+      await expect(box).toBeChecked();
+      await expect(page.getByLabel(t.virtualCapacity)).toHaveValue('30');
+    });
+
+    test('an out-of-range capacity is refused locally and nothing is sent', async ({
+      page,
+    }) => {
+      const { calls } = await setup(page);
+      await page.goto(url);
+      await page.getByLabel(t.virtualCapacity).fill('1001');
+      await page.getByRole('button', { name: t.save }).click();
+      await expect(
+        page.getByRole('alert').filter({ hasText: t.capacityInvalid }),
+      ).toBeFocused();
+      expect(profileCalls(calls)).toEqual([]);
     });
 
     test('an unchanged or empty form is refused locally with focus on the summary', async ({

@@ -18,6 +18,8 @@ const initial: ClinicProfile = {
   commune: 'Bab El Oued',
   addressLine: '12 rue Didouche',
   queueDeferEnabled: false,
+  virtualQueueJoinEnabled: false,
+  virtualQueueJoinCapacity: null,
 };
 
 function patch(changes: Partial<ReturnType<typeof formFromProfile>>) {
@@ -165,5 +167,63 @@ describe('updateClinicSchema queueDeferEnabled (TAB-P1-09)', () => {
       updateClinicSchema.safeParse({ queueDeferEnabled: true, extra: 1 })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('buildProfilePatch virtual queue join policy (TAB-P1-02)', () => {
+  it('is off with no limit by default and sends nothing when untouched', () => {
+    expect(formFromProfile(initial).virtualQueueJoinEnabled).toBe(false);
+    expect(formFromProfile(initial).virtualQueueJoinCapacity).toBe('');
+    expect(patch({})).toEqual({ ok: false, error: 'unchanged' });
+  });
+
+  it('sends the switch alone when only it changed', () => {
+    expect(patch({ virtualQueueJoinEnabled: true })).toEqual({
+      ok: true,
+      body: { virtualQueueJoinEnabled: true },
+    });
+  });
+
+  it('sends a whole-number capacity and null when emptied', () => {
+    expect(patch({ virtualQueueJoinCapacity: ' 25 ' })).toEqual({
+      ok: true,
+      body: { virtualQueueJoinCapacity: 25 },
+    });
+    const limited = { ...initial, virtualQueueJoinCapacity: 25 };
+    const form = formFromProfile(limited);
+    expect(form.virtualQueueJoinCapacity).toBe('25');
+    expect(buildProfilePatch(limited, form)).toEqual({
+      ok: false,
+      error: 'unchanged',
+    });
+    expect(
+      buildProfilePatch(limited, { ...form, virtualQueueJoinCapacity: '' }),
+    ).toEqual({ ok: true, body: { virtualQueueJoinCapacity: null } });
+  });
+
+  it('refuses capacities the server would refuse, with 1 and 1000 as positive controls', () => {
+    for (const bad of ['0', '-3', '1.5', '1001', 'abc', '1e2', '٣']) {
+      expect(patch({ virtualQueueJoinCapacity: bad })).toEqual({
+        ok: false,
+        error: 'capacity_invalid',
+      });
+    }
+    for (const good of ['1', '1000']) {
+      const result = patch({ virtualQueueJoinCapacity: good });
+      expect(result.ok).toBe(true);
+      if (result.ok)
+        expect(updateClinicSchema.safeParse(result.body).success).toBe(true);
+    }
+  });
+
+  it('only builds bodies the server schema accepts', () => {
+    const result = patch({
+      virtualQueueJoinEnabled: true,
+      virtualQueueJoinCapacity: '40',
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(updateClinicSchema.safeParse(result.body).success).toBe(true);
+    }
   });
 });
