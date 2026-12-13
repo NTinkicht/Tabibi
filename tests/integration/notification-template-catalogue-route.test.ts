@@ -87,4 +87,38 @@ describe('GET /api/clinics/{clinicId}/notification-templates (TAB-P1-06)', () =>
     expect([401, 403, 404]).toContain(response.status);
     expect(JSON.stringify(await response.json())).not.toContain('templateId');
   });
+
+  // Each refusal is pinned to its exact status and followed by a positive
+  // control on the same caller, so it is refused for the reason under test.
+  it('refuses an unauthenticated caller with 401 and the same clinic serves a signed-in admin', async () => {
+    const refused = await call(null);
+    expect(refused.status).toBe(401);
+    expect(JSON.stringify(await refused.json())).not.toContain('templateId');
+    expect((await call('tpl-admin')).status).toBe(200);
+  });
+
+  it('refuses a doctor with 403 only because of the role', async () => {
+    const refused = await call('tpl-doc');
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(await refused.json())).not.toContain('templateId');
+    await pool.query(
+      "UPDATE clinic_memberships SET role='receptionist' WHERE user_id=$1",
+      [people.doctor.id],
+    );
+    expect((await call('tpl-doc')).status).toBe(200);
+  });
+
+  it('refuses a member of another clinic with 403 only because of the membership', async () => {
+    const refused = await call('tpl-other', clinicA);
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(await refused.json())).not.toContain('templateId');
+    // Same caller, own clinic: allowed.
+    expect((await call('tpl-other', clinicB)).status).toBe(200);
+    await pool.query(
+      `INSERT INTO clinic_memberships(clinic_id, user_id, role)
+       VALUES ($1, $2, 'receptionist')`,
+      [clinicA, people.other.id],
+    );
+    expect((await call('tpl-other', clinicA)).status).toBe(200);
+  });
 });
