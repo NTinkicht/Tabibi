@@ -19,6 +19,8 @@ export const accountStrings = {
     invalid:
       'Vérifiez les champs : adresse e-mail valide et mot de passe d’au moins 12 caractères.',
     rateLimited: 'Trop de tentatives. Réessayez plus tard.',
+    queueJoinConflict:
+      'Cette entrée ne peut plus être retirée : le cabinet l’a déjà prise en charge. La liste a été actualisée.',
     unavailable: 'Service indisponible. Réessayez dans un instant.',
     retry: 'Réessayer',
     registered:
@@ -118,6 +120,8 @@ export const accountStrings = {
     invalid:
       'تحقق من الحقول: بريد إلكتروني صالح وكلمة مرور من 12 حرفًا على الأقل.',
     rateLimited: 'محاولات كثيرة. حاول لاحقًا.',
+    queueJoinConflict:
+      'لا يمكن سحب هذا الدور لأن العيادة بدأت التعامل معه. تم تحديث القائمة.',
     unavailable: 'الخدمة غير متاحة. حاول بعد قليل.',
     retry: 'إعادة المحاولة',
     registered:

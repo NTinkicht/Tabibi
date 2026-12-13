@@ -1208,3 +1208,66 @@ for (const locale of ['fr', 'ar'] as const) {
     await expect(page.getByTestId('account-signed-in')).toHaveCount(0);
   });
 }
+
+test('remote queue entries: a 409 withdrawal refreshes the list and shows the conflict', async ({
+  page,
+}) => {
+  const t = accountStrings.fr;
+  const entryId = randomUUID();
+  const base = {
+    entryId,
+    clinicId: randomUUID(),
+    sessionId: randomUUID(),
+    serviceDate: '2026-12-14',
+    publicDisplayLabel: 'Patient 12',
+    subjectKind: 'self',
+    dependentId: null,
+  };
+  let joins = [{ ...base, state: 'waiting', withdrawable: true }];
+  await page.route('**/api/patient/session', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ account: { displayName: 'Amel' } }),
+        })
+      : route.continue(),
+  );
+  await page.route('**/api/patient/dependents', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ dependents: [] }),
+    }),
+  );
+  await page.route('**/api/patient/saved-doctors', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ doctors: [] }),
+    }),
+  );
+  await mockNoVisits(page);
+  await page.route('**/api/patient/queue-joins', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ queueJoins: joins }),
+    }),
+  );
+  await page.route('**/api/patient/queue-joins/*/withdraw', (route) => {
+    joins = [{ ...base, state: 'called', withdrawable: false }];
+    return route.fulfill({ status: 409, body: '{}' });
+  });
+  await page.goto('/account?locale=fr');
+  const rows = page.getByTestId('queue-join-row');
+  await rows
+    .first()
+    .getByRole('button', { name: `${t.queueJoinWithdraw} Patient 12` })
+    .click();
+  await expect(page.getByTestId('queue-joins-error')).toContainText(
+    t.queueJoinConflict,
+  );
+  await expect(rows.first()).toContainText(t.queueJoinState.called);
+  await expect(rows.first().getByRole('button')).toHaveCount(0);
+});

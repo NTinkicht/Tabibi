@@ -20,7 +20,7 @@ interface QueueJoin {
   subjectKind: 'self' | 'dependent';
   withdrawable: boolean;
 }
-type Failure = 'rateLimited' | 'unavailable';
+type Failure = 'rateLimited' | 'unavailable' | 'queueJoinConflict';
 
 // Strict parse of the documented GET /api/patient/queue-joins shape; anything
 // else is a load failure rather than a partial list. Only the fields shown are
@@ -108,7 +108,16 @@ export function QueueJoinsSection({
       );
       if (response.status === 401) return onSignedOut();
       if (!response.ok) {
-        setFailure(response.status === 429 ? 'rateLimited' : 'unavailable');
+        // 409: staff already checked in or called the patient, so the state
+        // change is permanent. Refresh the list to show the real state.
+        setFailure(
+          response.status === 429
+            ? 'rateLimited'
+            : response.status === 409
+              ? 'queueJoinConflict'
+              : 'unavailable',
+        );
+        if (response.status === 409) setAttempt((n) => n + 1);
         return;
       }
       setAttempt((n) => n + 1);
