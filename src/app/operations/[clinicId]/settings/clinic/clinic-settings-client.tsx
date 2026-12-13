@@ -18,6 +18,7 @@ import {
   timezoneOptions,
   buildProfilePatch,
   formFromProfile,
+  VIRTUAL_JOIN_CAPACITY_MAX,
   type ClinicLocale,
   type ClinicProfile,
   type ProfileForm,
@@ -48,6 +49,12 @@ function toProfile(raw: unknown): ClinicProfile | null {
     commune: typeof c.commune === 'string' ? c.commune : null,
     addressLine: typeof c.addressLine === 'string' ? c.addressLine : null,
     queueDeferEnabled: c.queueDeferEnabled === true,
+    virtualQueueJoinEnabled: c.virtualQueueJoinEnabled === true,
+    virtualQueueJoinCapacity:
+      typeof c.virtualQueueJoinCapacity === 'number' &&
+      Number.isInteger(c.virtualQueueJoinCapacity)
+        ? c.virtualQueueJoinCapacity
+        : null,
   };
 }
 
@@ -279,6 +286,37 @@ export function ClinicSettingsClient({
                 </label>
                 <p className="cs-help">{t.deferHelp}</p>
               </fieldset>
+              <fieldset className="cs-checks">
+                <legend>{t.virtualJoinPolicy}</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={form.virtualQueueJoinEnabled}
+                    onChange={(e) =>
+                      set({ virtualQueueJoinEnabled: e.target.checked })
+                    }
+                  />
+                  {t.virtualJoinEnable}
+                </label>
+                <p className="cs-help">{t.virtualJoinHelp}</p>
+              </fieldset>
+              <div className="cs-field">
+                <label htmlFor="cs-virtual-capacity">
+                  {t.virtualJoinCapacity}
+                </label>
+                <input
+                  id="cs-virtual-capacity"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={VIRTUAL_JOIN_CAPACITY_MAX}
+                  value={form.virtualQueueJoinCapacity}
+                  onChange={(e) =>
+                    set({ virtualQueueJoinCapacity: e.target.value })
+                  }
+                />
+                <p className="cs-help">{t.virtualJoinCapacityHelp}</p>
+              </div>
               <Button type="submit" disabled={busy}>
                 {busy ? t.saving : t.save}
               </Button>

@@ -6,6 +6,10 @@ import { GET as visitsGet } from '@/app/api/patient/visits/route';
 import { POST as signInPost } from '@/app/api/patient/session/route';
 import { registerPatientAccount } from '@/modules/identity/patient-credentials';
 import { closePool, getPool } from '@/platform/database/pool';
+import {
+  PatientVisitHistoryService,
+  VISIT_HISTORY_RETENTION_MONTHS,
+} from '@/modules/patient-visit-history';
 
 // TAB-P1-04 slice 3: read-only operational visit history behind the patient session.
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
@@ -252,6 +256,75 @@ describe('patient visit history route', () => {
       ),
     ).toEqual([recent]);
   });
+
+  // Cutoff of each fixed instant per session zone; `default` is the UTC result.
+  const FIXED_CUTOFFS_UTC: Record<string, Record<string, string>> = {
+    '2026-07-15T12:00:00Z': { default: '2024-07-15T12:00:00.000Z' },
+    '2026-03-29T12:00:00Z': {
+      default: '2024-03-29T12:00:00.000Z',
+      'Europe/Paris': '2024-03-29T13:00:00.000Z',
+    },
+    '2028-02-29T00:30:00Z': {
+      default: '2026-02-28T00:30:00.000Z',
+      'America/New_York': '2026-03-01T00:30:00.000Z',
+    },
+  };
+  // TAB-P1-04 DST clause: the cutoff `now() - make_interval(months => 24)` is
+  // evaluated in the database session time zone.
+  it.each(['Africa/Algiers', 'Europe/Paris', 'America/New_York'])(
+    'applies the retention edge under the %s session time zone',
+    async (zone) => {
+      const zoned = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        max: 1,
+        options: `-c TimeZone=${zone}`,
+      });
+      try {
+        const aId = await userId(A);
+        const cutoff = (
+          await zoned.query<{ cutoff: Date; zone: string }>(
+            `SELECT now() - make_interval(months => $1::int) AS cutoff,
+                    current_setting('TimeZone') AS zone`,
+            [VISIT_HISTORY_RETENTION_MONTHS],
+          )
+        ).rows[0]!;
+        expect(cutoff.zone).toBe(zone);
+        const inside = await seedVisit(
+          aId,
+          new Date(cutoff.cutoff.getTime() + 2 * 60_000),
+        );
+        const outside = await seedVisit(
+          aId,
+          new Date(cutoff.cutoff.getTime() - 2 * 60_000),
+        );
+        const page = await new PatientVisitHistoryService(zoned).list(aId);
+        const listed = page.visits.map((v) => v.appointmentId);
+        expect(listed).toContain(inside);
+        expect(listed).not.toContain(outside);
+
+        // Fixed instants (not now(), so the result is date independent): the
+        // same expression on a known instant pins the zone effect, including
+        // the one-hour DST edge and the leap-day clamp (2028-02-29).
+        const fixed = await zoned.query<{ t: string; c: Date }>(
+          `SELECT t::text, t::timestamptz - make_interval(months => $1::int) AS c
+             FROM unnest($2::text[]) t ORDER BY t`,
+          [VISIT_HISTORY_RETENTION_MONTHS, Object.keys(FIXED_CUTOFFS_UTC)],
+        );
+        expect(
+          Object.fromEntries(fixed.rows.map((r) => [r.t, r.c.toISOString()])),
+        ).toEqual(
+          Object.fromEntries(
+            Object.entries(FIXED_CUTOFFS_UTC).map(([t, byZone]) => [
+              t,
+              byZone[zone] ?? byZone.default,
+            ]),
+          ),
+        );
+      } finally {
+        await zoned.end();
+      }
+    },
+  );
 
   it('rejects malformed limit and cursor values', async () => {
     const a = await login(A);
