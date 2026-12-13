@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../scripts/db/lib';
+import { NotificationOutboxRepository } from '@/modules/notification-outbox';
 import { QueueConflictError, QueueService } from '@/modules/queue';
 import { SessionConflictError, SessionService } from '@/modules/session';
 
 // TAB-P0-16 slices 1 and 2: one clinic day on real PostgreSQL that walks the
 // session lifecycle (open, pause, resume, close, cancel) and a doctor delay
-// declare/update/clear against live queue entries.
+// declare/update/clear against live queue entries, with the session_delayed
+// notification intent each delay change produces (issue #1203).
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 6 });
 const ids = {
@@ -142,6 +144,29 @@ async function entryState(entryId: string) {
   ).rows[0]!.state;
 }
 
+async function delayIntents(entryIds: string[]) {
+  const rows = await pool.query<{
+    queue_entry_id: string;
+    intent_version: string;
+    state: string;
+    payload: Record<string, unknown>;
+  }>(
+    `SELECT queue_entry_id, intent_version::text, state::text AS state, payload
+       FROM notification_outbox
+      WHERE event_key='session_delayed'
+      ORDER BY queue_entry_id, intent_version`,
+  );
+  return entryIds.map((entryId) =>
+    rows.rows
+      .filter((row) => row.queue_entry_id === entryId)
+      .map((row) => [
+        Number(row.intent_version),
+        row.state,
+        row.payload.delayMinutes ?? null,
+      ]),
+  );
+}
+
 describe('TAB-P0-16 clinic day: session lifecycle and doctor delay', () => {
   it('walks open, pause, resume, delay, blocked close, close and cancel with live entries', async () => {
     // Positive control: registration is refused only by the session state, not
@@ -185,18 +210,64 @@ describe('TAB-P0-16 clinic day: session lifecycle and doctor delay', () => {
       delayVersion: 1,
     });
     expect((await sessionRow(ids.day)).epoch).toBe(afterResume.epoch + 1);
+    // Each checked-in entry gets one pending intent whose payload is only the
+    // locale and the declared minutes: no patient name reaches the outbox.
+    const live = [first, second, third];
+    expect(await delayIntents(live)).toEqual(
+      live.map(() => [[1, 'pending', 15]]),
+    );
+    const declaredRows = await pool.query<{
+      payload: Record<string, unknown>;
+    }>(
+      `SELECT payload FROM notification_outbox WHERE event_key='session_delayed'`,
+    );
+    expect(declaredRows.rows.map((row) => row.payload)).toEqual(
+      live.map(() => ({ locale: 'fr', delayMinutes: 15 })),
+    );
+    expect(JSON.stringify(declaredRows.rows)).not.toMatch(/Patient/);
     const updated = await delay('update_delay', 1, 30);
     expect(updated).toMatchObject({
       declaredDelayMinutes: 30,
       delayVersion: 2,
     });
     expect((await sessionRow(ids.day)).epoch).toBe(afterResume.epoch + 2);
+    // The update supersedes the first notice with a second version.
+    expect(await delayIntents(live)).toEqual(
+      live.map(() => [
+        [1, 'superseded', 15],
+        [2, 'pending', 30],
+      ]),
+    );
     const cleared = await delay('clear_delay', 2);
     expect(cleared).toMatchObject({
       declaredDelayMinutes: null,
       delayVersion: 3,
     });
     expect((await sessionRow(ids.day)).epoch).toBe(afterResume.epoch + 3);
+    // Clear withdraws the undelivered notice: nothing is pending and the
+    // dispatcher cannot claim any delay intent of the day.
+    const afterClear = await delayIntents(live);
+    for (const entryIntents of afterClear) {
+      expect(entryIntents.some(([, state]) => state === 'pending')).toBe(false);
+      expect(entryIntents.slice(0, 2)).toEqual([
+        [1, 'superseded', 15],
+        [2, 'superseded', 30],
+      ]);
+    }
+    const outbox = new NotificationOutboxRepository(pool);
+    for (const row of (
+      await pool.query<{ id: string }>(
+        `SELECT id FROM notification_outbox WHERE event_key='session_delayed'`,
+      )
+    ).rows) {
+      expect(
+        await outbox.claimPendingIntent({
+          clinicId: ids.clinic,
+          intentId: row.id,
+          leaseMs: 60_000,
+        }),
+      ).toBeNull();
+    }
     expect(await Promise.all([first, second, third].map(entryState))).toEqual([
       'checked_in',
       'checked_in',
@@ -206,6 +277,7 @@ describe('TAB-P0-16 clinic day: session lifecycle and doctor delay', () => {
     // A stale delay version is refused and writes nothing.
     await expect(delay('update_delay', 0, 5)).rejects.toThrow();
     expect((await sessionRow(ids.day)).epoch).toBe(afterResume.epoch + 3);
+    expect(await delayIntents(live)).toEqual(afterClear);
 
     // Close is blocked while entries are unresolved.
     await expect(sessionCommand(ids.day, 'close')).rejects.toThrow(
