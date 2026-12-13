@@ -181,6 +181,13 @@ export const clinicSetupCopy = {
     deferEnable: 'Autoriser l’accueil à reporter un patient',
     deferHelp:
       'Un patient présent ou appelé est replacé en fin de file, avec un motif obligatoire. Désactivé par défaut.',
+    virtualJoinPolicy: 'Inscription à distance',
+    virtualJoinEnable: 'Autoriser les patients à rejoindre la file à distance',
+    virtualJoinHelp:
+      'Un patient connecté peut s’inscrire dans la file d’une session. Ce n’est ni une arrivée ni un rendez-vous. Désactivé par défaut.',
+    virtualJoinCapacity: 'Nombre maximal d’inscriptions à distance',
+    virtualJoinCapacityHelp:
+      'Laissez vide pour ne fixer aucune limite (de 1 à 1000).',
     save: 'Enregistrer',
     saving: 'Enregistrement…',
     saved: 'Modifications enregistrées.',
@@ -191,6 +198,8 @@ export const clinicSetupCopy = {
       locale_required: 'Choisissez au moins une langue.',
       default_locale_not_offered:
         'La langue par défaut doit faire partie des langues proposées.',
+      capacity_invalid:
+        'Indiquez un nombre entier de 1 à 1000, ou laissez vide.',
       unchanged: 'Aucune modification à enregistrer.',
       rejected: 'Les valeurs saisies ont été refusées. Vérifiez le formulaire.',
       failed: 'Enregistrement impossible. Réessayez.',
@@ -374,6 +383,12 @@ export const clinicSetupCopy = {
     deferEnable: 'السماح للاستقبال بتأجيل مريض',
     deferHelp:
       'يُعاد المريض الحاضر أو المنادى إلى آخر القائمة مع سبب إلزامي. معطّل افتراضيًا.',
+    virtualJoinPolicy: 'التسجيل عن بُعد',
+    virtualJoinEnable: 'السماح للمرضى بالانضمام إلى القائمة عن بُعد',
+    virtualJoinHelp:
+      'يمكن للمريض المسجّل الدخول التسجيل في قائمة جلسة. هذا ليس وصولًا ولا موعدًا. معطّل افتراضيًا.',
+    virtualJoinCapacity: 'الحد الأقصى للتسجيلات عن بُعد',
+    virtualJoinCapacityHelp: 'اتركه فارغًا لعدم تحديد حد (من 1 إلى 1000).',
     save: 'حفظ',
     saving: 'جارٍ الحفظ…',
     saved: 'تم حفظ التعديلات.',
@@ -384,6 +399,7 @@ export const clinicSetupCopy = {
       locale_required: 'اختر لغة واحدة على الأقل.',
       default_locale_not_offered:
         'يجب أن تكون اللغة الافتراضية من بين اللغات المعروضة.',
+      capacity_invalid: 'أدخل عددًا صحيحًا من 1 إلى 1000، أو اتركه فارغًا.',
       unchanged: 'لا توجد تعديلات للحفظ.',
       rejected: 'تم رفض القيم المدخلة. راجع النموذج.',
       failed: 'تعذّر الحفظ. أعد المحاولة.',
