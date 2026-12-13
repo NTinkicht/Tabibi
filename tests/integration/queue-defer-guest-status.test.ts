@@ -264,4 +264,43 @@ describe('guest status after a receptionist defer', () => {
     );
     expect(audit.rowCount).toBeGreaterThan(0);
   });
+
+  // The guest status SSE route emits a change event only when its projection
+  // identity (queue state, patients ahead, position kind, delay and queue order
+  // versions, ...) differs. At a fixed clock the whole snapshot is a superset of
+  // that identity, so comparing snapshots proves when an event can be emitted.
+  it('changes a bystander guest stream identity after a committed defer and no guest identity after a refused defer', async () => {
+    const a = await checkedIn('Alpha Private');
+    const b = await checkedIn('Beta Private');
+    const waiting = await walkIn('Waiting Private');
+    const bearerA = await bearerFor(a);
+    const bearerB = await bearerFor(b);
+
+    const beforeA = await activeSnapshot(bearerA);
+    const beforeB = await activeSnapshot(bearerB);
+    expect(beforeB).toMatchObject({
+      queueState: 'checked_in',
+      patientsAhead: 1,
+    });
+
+    // Refused for state: a waiting entry cannot be deferred.
+    await expect(defer(waiting)).rejects.toThrow(
+      'Only checked-in or called entries can be deferred',
+    );
+    expect(await activeSnapshot(bearerA)).toEqual(beforeA);
+    expect(await activeSnapshot(bearerB)).toEqual(beforeB);
+
+    // Positive control: the committed defer of A moves the bystander B.
+    await defer(a);
+    const afterB = await activeSnapshot(bearerB);
+    expect(afterB).toMatchObject({
+      queueState: 'checked_in',
+      patientsAhead: 0,
+    });
+    expect(afterB.session.queueOrderVersion).toBe(
+      beforeB.session.queueOrderVersion + 1,
+    );
+    expect(afterB.session.delayVersion).toBe(beforeB.session.delayVersion);
+    expect(afterB).not.toEqual(beforeB);
+  });
 });
