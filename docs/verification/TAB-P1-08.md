@@ -18,12 +18,13 @@ Serves issue #1215. Evidence for the owner; it does not change any `PRODUCT.md` 
 | Recovery-point and recovery-time targets | Defined (PROPOSED) | `recovery-objectives-and-launch-readiness.md` section 1; `tests/unit/recovery-objectives-doc.test.ts` checks an RPO and RTO for every failure class, cited paths and scripts exist, and the checklist stays unticked. |
 | Backup and restore drill | Covered on CI database | `npm run db:rehearse-recovery` in CI (migration names, checksums and bounded row counts must match); `tests/unit/recovery-rehearsal.test.ts`. Not run against staging. |
 | Worker restart drill | Covered in tests | `tests/integration/release-clinic-day-notification-recovery.test.ts` (#1211): restart mid-day delivers each due intent once. |
-| Web restart, database unavailable, cutover/rollback drills | Not run | Drills 3, 5 and 6 of the recovery document are release-time operator work on a non-production target. |
+| Database unavailable drill (drill 5) | Covered on CI database | `tests/integration/database-unavailable-drill.test.ts`: the real `/api/health` and `/api/ready` handlers and the shared pool behind a TCP relay; with the relay cut, health stays 200, ready is 503 and a pool query fails; with the relay restored on the same port ready returns 200 on the same pool, no restart. Not run against staging. |
+| Web restart, cutover/rollback drills | Not run | Drills 3 and 6 of the recovery document are release-time operator work on a non-production target. |
 | Monitoring and alerting | Documented | `docs/release/monitoring-and-alerting.md` with `tests/unit/monitoring-and-alerting-doc.test.ts`; alert rules are PROPOSED and not deployed. |
 | Operator training and launch readiness | Checklist only | Section 4 of the recovery document, deliberately unticked. |
 
 ## Not run or still open
 
-- Remaining feature slices: an HTTP peak-load test against budgets fixed beforehand, the SSE fan-out load test, and chaos drills (web restart, database unavailable) on a non-production target.
+- Remaining feature slices: an HTTP peak-load test against budgets fixed beforehand, the SSE fan-out load test, and the web restart chaos drill on a non-production target.
 - Nothing here was run against a real or staging database. Staging drills and alert deployment are release-time work.
 - Reviews of the source PRs were not re-audited here. Independent non-author review of an exact head is required before this row can be called VERIFIED; this record is not that verdict.
