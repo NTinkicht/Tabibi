@@ -19,6 +19,8 @@ export const accountStrings = {
     invalid:
       'Vérifiez les champs : adresse e-mail valide et mot de passe d’au moins 12 caractères.',
     rateLimited: 'Trop de tentatives. Réessayez plus tard.',
+    queueJoinConflict:
+      'Cette entrée ne peut plus être retirée : le cabinet l’a déjà prise en charge. La liste a été actualisée.',
     unavailable: 'Service indisponible. Réessayez dans un instant.',
     retry: 'Réessayer',
     registered:
@@ -58,6 +60,18 @@ export const accountStrings = {
       'Les médecins que vous avez enregistrés. Seuls leur nom et leur cabinet sont affichés.',
     savedDoctorsEmpty: 'Aucun médecin enregistré.',
     savedDoctorRemove: 'Retirer',
+    queueJoinsTitle: 'Mes files à distance',
+    queueJoinsHint:
+      'Vos inscriptions à distance en file d’attente, pour vous et vos proches. Ce n’est pas une arrivée au cabinet. Seuls la date, l’état et l’étiquette anonyme sont affichés.',
+    queueJoinsEmpty: 'Aucune inscription à distance en cours.',
+    queueJoinWithdraw: 'Se retirer',
+    queueJoinDependent: 'proche',
+    queueJoinState: {
+      waiting: 'En attente',
+      checked_in: 'Arrivée enregistrée',
+      called: 'Appelé',
+      in_consultation: 'En consultation',
+    },
     visitsTitle: 'Mes rendez-vous',
     visitsHint:
       'Vos rendez-vous des 24 derniers mois et à venir, pour vous et vos proches. Seuls le médecin, le cabinet, la date et l’état sont affichés.',
@@ -106,6 +120,8 @@ export const accountStrings = {
     invalid:
       'تحقق من الحقول: بريد إلكتروني صالح وكلمة مرور من 12 حرفًا على الأقل.',
     rateLimited: 'محاولات كثيرة. حاول لاحقًا.',
+    queueJoinConflict:
+      'لا يمكن سحب هذا الدور لأن العيادة بدأت التعامل معه. تم تحديث القائمة.',
     unavailable: 'الخدمة غير متاحة. حاول بعد قليل.',
     retry: 'إعادة المحاولة',
     registered:
@@ -142,6 +158,18 @@ export const accountStrings = {
     savedDoctorsHint: 'الأطباء الذين حفظتهم. يُعرض اسم الطبيب والعيادة فقط.',
     savedDoctorsEmpty: 'لا يوجد أطباء محفوظون.',
     savedDoctorRemove: 'إزالة',
+    queueJoinsTitle: 'طوابيري عن بُعد',
+    queueJoinsHint:
+      'تسجيلاتك عن بُعد في قائمة الانتظار، لك ولأقاربك. هذا ليس تسجيل وصول إلى العيادة. يُعرض فقط التاريخ والحالة والتسمية المجهولة.',
+    queueJoinsEmpty: 'لا توجد تسجيلات عن بُعد حاليًا.',
+    queueJoinWithdraw: 'الانسحاب',
+    queueJoinDependent: 'قريب',
+    queueJoinState: {
+      waiting: 'في الانتظار',
+      checked_in: 'تم تسجيل الوصول',
+      called: 'تم النداء',
+      in_consultation: 'في الاستشارة',
+    },
     visitsTitle: 'مواعيدي',
     visitsHint:
       'مواعيدك خلال آخر 24 شهرًا والقادمة، لك ولأقاربك. يُعرض الطبيب والعيادة والتاريخ والحالة فقط.',

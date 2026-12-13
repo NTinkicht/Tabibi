@@ -42,6 +42,18 @@ async function signInStatus(
   );
 }
 
+// The signed-in page always loads the remote queue entries section; tests that
+// do not exercise it get an empty list, and a later page.route overrides this.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/patient/queue-joins', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ queueJoins: [] }),
+    }),
+  );
+});
+
 test('account strings have identical keys in both locales', () => {
   expect(Object.keys(accountStrings.fr).sort()).toEqual(
     Object.keys(accountStrings.ar).sort(),
@@ -1055,3 +1067,207 @@ for (const locale of ['fr', 'ar'] as const) {
     ).toBeVisible();
   });
 }
+
+for (const locale of ['fr', 'ar'] as const) {
+  test(`remote queue entries ${locale}: list, withdraw only when allowed, retry, 401`, async ({
+    page,
+  }) => {
+    const t = accountStrings[locale];
+    const waitingId = randomUUID();
+    const calledId = randomUUID();
+    let joins = [
+      {
+        entryId: waitingId,
+        clinicId: randomUUID(),
+        sessionId: randomUUID(),
+        serviceDate: '2026-12-14',
+        state: 'waiting',
+        publicDisplayLabel: 'Patient 12',
+        subjectKind: 'self',
+        dependentId: null,
+        withdrawable: true,
+      },
+      {
+        entryId: calledId,
+        clinicId: randomUUID(),
+        sessionId: randomUUID(),
+        serviceDate: '2026-12-14',
+        state: 'called',
+        publicDisplayLabel: 'Patient 7',
+        subjectKind: 'dependent',
+        dependentId: randomUUID(),
+        withdrawable: false,
+      },
+    ];
+    const withdraws: string[] = [];
+    let listCalls = 0;
+    let withdrawStatus = 503;
+    let unauthorized = false;
+    await page.route('**/api/patient/session', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ account: { displayName: 'Amel' } }),
+          })
+        : route.continue(),
+    );
+    await page.route('**/api/patient/dependents', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ dependents: [] }),
+      }),
+    );
+    await page.route('**/api/patient/saved-doctors', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ doctors: [] }),
+      }),
+    );
+    await mockNoVisits(page);
+    await page.route('**/api/patient/queue-joins', (route) => {
+      listCalls += 1;
+      if (unauthorized) return route.fulfill({ status: 401, body: '{}' });
+      if (listCalls === 1) return route.fulfill({ status: 503, body: '{}' });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ queueJoins: joins }),
+      });
+    });
+    await page.route('**/api/patient/queue-joins/*/withdraw', (route) => {
+      withdraws.push(
+        `${route.request().method()} ${new URL(route.request().url()).pathname}`,
+      );
+      if (withdrawStatus !== 200)
+        return route.fulfill({ status: withdrawStatus, body: '{}' });
+      joins = joins.filter((join) => join.entryId !== waitingId);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
+
+    await page.goto(`/account?locale=${locale}`);
+    const section = page.getByTestId('queue-joins');
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText(
+      t.queueJoinsTitle,
+    );
+    await expect(page.getByTestId('queue-joins-load-error')).toContainText(
+      t.unavailable,
+    );
+    await expect(page.getByTestId('queue-joins-empty')).toHaveCount(0);
+    await section.getByRole('button', { name: t.retry }).click();
+    const rows = page.getByTestId('queue-join-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('Patient 12');
+    await expect(rows.nth(0)).toContainText(t.queueJoinState.waiting);
+    await expect(rows.nth(1)).toContainText(t.queueJoinState.called);
+    await expect(rows.nth(1)).toContainText(t.queueJoinDependent);
+    await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+
+    const withdraw = rows
+      .nth(0)
+      .getByRole('button', { name: `${t.queueJoinWithdraw} Patient 12` });
+    await withdraw.click();
+    await expect(page.getByTestId('queue-joins-error')).toBeFocused();
+    await expect(page.getByTestId('queue-joins-error')).toContainText(
+      t.unavailable,
+    );
+    await expect(rows).toHaveCount(2);
+
+    withdrawStatus = 429;
+    await withdraw.click();
+    await expect(page.getByTestId('queue-joins-error')).toContainText(
+      t.rateLimited,
+    );
+    await expect(rows).toHaveCount(2);
+
+    withdrawStatus = 200;
+    await withdraw.click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Patient 7');
+    await expect(page.getByTestId('queue-joins-error')).toHaveCount(0);
+    expect(withdraws).toEqual([
+      `POST /api/patient/queue-joins/${waitingId}/withdraw`,
+      `POST /api/patient/queue-joins/${waitingId}/withdraw`,
+      `POST /api/patient/queue-joins/${waitingId}/withdraw`,
+    ]);
+
+    unauthorized = true;
+    await page.reload();
+    await expect(page.locator('#account-email')).toBeVisible();
+    await expect(page.getByTestId('account-signed-in')).toHaveCount(0);
+  });
+}
+
+test('remote queue entries: a 409 withdrawal refreshes the list and shows the conflict', async ({
+  page,
+}) => {
+  const t = accountStrings.fr;
+  const entryId = randomUUID();
+  const base = {
+    entryId,
+    clinicId: randomUUID(),
+    sessionId: randomUUID(),
+    serviceDate: '2026-12-14',
+    publicDisplayLabel: 'Patient 12',
+    subjectKind: 'self',
+    dependentId: null,
+  };
+  let joins = [{ ...base, state: 'waiting', withdrawable: true }];
+  await page.route('**/api/patient/session', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ account: { displayName: 'Amel' } }),
+        })
+      : route.continue(),
+  );
+  await page.route('**/api/patient/dependents', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ dependents: [] }),
+    }),
+  );
+  await page.route('**/api/patient/saved-doctors', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ doctors: [] }),
+    }),
+  );
+  await mockNoVisits(page);
+  await page.route('**/api/patient/queue-joins', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ queueJoins: joins }),
+    }),
+  );
+  await page.route('**/api/patient/queue-joins/*/withdraw', (route) => {
+    joins = [{ ...base, state: 'called', withdrawable: false }];
+    return route.fulfill({ status: 409, body: '{}' });
+  });
+  await page.goto('/account?locale=fr');
+  const rows = page.getByTestId('queue-join-row');
+  await rows
+    .first()
+    .getByRole('button', { name: `${t.queueJoinWithdraw} Patient 12` })
+    .click();
+  await expect(page.getByTestId('queue-joins-error')).toContainText(
+    t.queueJoinConflict,
+  );
+  await expect(rows.first()).toContainText(t.queueJoinState.called);
+  await expect(rows.first().getByRole('button')).toHaveCount(0);
+});

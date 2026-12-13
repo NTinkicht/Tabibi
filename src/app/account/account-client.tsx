@@ -6,6 +6,7 @@ import './account.css';
 import { Button } from '@/app/ui';
 import { DocumentLocaleSync } from '@/app/DocumentLocaleSync';
 import { DependentsSection } from './dependents-section';
+import { QueueJoinsSection } from './queue-joins-section';
 import { SavedDoctorsSection } from './saved-doctors-section';
 import { VisitsSection } from './visits-section';
 import { PasswordChangeForm } from './password-change-form';
@@ -186,6 +187,7 @@ export function AccountClient({
             </Button>
             <DependentsSection locale={locale} onSignedOut={signedOut} />
             <VisitsSection locale={locale} onSignedOut={signedOut} />
+            <QueueJoinsSection locale={locale} onSignedOut={signedOut} />
             <SavedDoctorsSection locale={locale} onSignedOut={signedOut} />
             <PasswordChangeForm locale={locale} />
           </div>
