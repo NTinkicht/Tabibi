@@ -6,6 +6,10 @@ import { GET as visitsGet } from '@/app/api/patient/visits/route';
 import { POST as signInPost } from '@/app/api/patient/session/route';
 import { registerPatientAccount } from '@/modules/identity/patient-credentials';
 import { closePool, getPool } from '@/platform/database/pool';
+import {
+  PatientVisitHistoryService,
+  VISIT_HISTORY_RETENTION_MONTHS,
+} from '@/modules/patient-visit-history';
 
 // TAB-P1-04 slice 3: read-only operational visit history behind the patient session.
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
@@ -252,6 +256,67 @@ describe('patient visit history route', () => {
       ),
     ).toEqual([recent]);
   });
+
+  // TAB-P1-04 DST clause: the cutoff `now() - make_interval(months => 24)` is
+  // evaluated in the database session time zone.
+  it.each(['Africa/Algiers', 'Europe/Paris', 'America/New_York'])(
+    'applies the retention edge under the %s session time zone',
+    async (zone) => {
+      const zoned = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        max: 1,
+        options: `-c TimeZone=${zone}`,
+      });
+      try {
+        const aId = await userId(A);
+        const cutoff = (
+          await zoned.query<{ cutoff: Date; zone: string }>(
+            `SELECT now() - make_interval(months => $1::int) AS cutoff,
+                    current_setting('TimeZone') AS zone`,
+            [VISIT_HISTORY_RETENTION_MONTHS],
+          )
+        ).rows[0]!;
+        expect(cutoff.zone).toBe(zone);
+        const inside = await seedVisit(
+          aId,
+          new Date(cutoff.cutoff.getTime() + 2 * 60_000),
+        );
+        const outside = await seedVisit(
+          aId,
+          new Date(cutoff.cutoff.getTime() - 2 * 60_000),
+        );
+        const page = await new PatientVisitHistoryService(zoned).list(aId);
+        const listed = page.visits.map((v) => v.appointmentId);
+        expect(listed).toContain(inside);
+        expect(listed).not.toContain(outside);
+
+        // Same transaction, so now() is stable: a zone moves the cutoff by at
+        // most the one-hour DST edge relative to UTC.
+        const client = await zoned.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(`SET LOCAL TimeZone='UTC'`);
+          const utc = await client.query<{ c: Date }>(
+            `SELECT now() - make_interval(months => $1::int) AS c`,
+            [VISIT_HISTORY_RETENTION_MONTHS],
+          );
+          await client.query(`SELECT set_config('TimeZone', $1, true)`, [zone]);
+          const local = await client.query<{ c: Date }>(
+            `SELECT now() - make_interval(months => $1::int) AS c`,
+            [VISIT_HISTORY_RETENTION_MONTHS],
+          );
+          await client.query('ROLLBACK');
+          expect(
+            Math.abs(local.rows[0]!.c.getTime() - utc.rows[0]!.c.getTime()),
+          ).toBeLessThanOrEqual(60 * 60_000);
+        } finally {
+          client.release();
+        }
+      } finally {
+        await zoned.end();
+      }
+    },
+  );
 
   it('rejects malformed limit and cursor values', async () => {
     const a = await login(A);
