@@ -6,7 +6,7 @@ Serves issue #1209. Evidence for the owner; it does not change any `PRODUCT.md` 
 
 - Implementation: `src/modules/queue/join.ts`, `src/app/api/patient/queue-joins/**`, clinic policy columns `virtual_queue_join_enabled` and `virtual_queue_join_capacity`.
 - Baseline: `main` at `8b9982db`.
-- Authenticated patient path only. The guest-capability join path is not built.
+- Authenticated patient path. Guest-capability join slice 1 (#1221) adds only the server-side signed single-use ticket join (`src/modules/queue/guest-join.ts`); ticket issuance, the HTTP route and UI are not built.
 
 ## Added here
 
@@ -26,7 +26,7 @@ All files are under `tests/integration/`.
 | Dependent joins | COVERED | `patient-queue-join-dependent-route.test.ts` (TAB-P1-03 record) |
 | Race with staff check-in, close, cancellation | COVERED | `queue-join-staff-races.test.ts` |
 | Anonymous public-label privacy | COVERED | `queue-join-public-label-privacy.test.ts` |
-| Guest token abuse | PARTIAL | wrong-credential and staff tokens refused on every patient join route (added here); the guest-capability join path is NOT IMPLEMENTED, so guest tokens have no join route to abuse and no guest-specific tests exist |
+| Guest token abuse | PARTIAL | wrong-credential and staff tokens refused on every patient join route (added here). Guest slice 1 (#1221): forged, tampered, expired, wrong-clinic, wrong-session, bearer-key-signed and reused tickets refused with zero writes, concurrent first use admits one entry, close race serialised (`tests/unit/guest-queue-join-ticket.test.ts`, `tests/integration/guest-queue-join.test.ts`). No guest join route or ticket issuance exists yet, so route-level abuse remains untested |
 | Browser-level policy flow | NOT RUN | no browser spec for virtual join is in `tests/e2e/` as of the baseline; API and real-database tests only |
 
 ## Not run or still open
