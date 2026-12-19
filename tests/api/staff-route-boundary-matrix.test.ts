@@ -69,6 +69,7 @@ const EXPECTED: Record<string, readonly Method[]> = {
   'sessions/[sessionId]/appointments/bulk-no-show': ['POST'],
   'sessions/[sessionId]/commands': ['POST'],
   'sessions/[sessionId]/dashboard': ['GET'],
+  'sessions/[sessionId]/guest-join-tickets': ['POST'],
   'sessions/[sessionId]/delay': ['POST'],
   'sessions/[sessionId]/queue': ['GET', 'POST'],
   'sessions/[sessionId]/queue/[entryId]/commands': ['POST'],
@@ -202,7 +203,7 @@ describe('staff clinic route inventory', () => {
       );
     }
     expect(discovered).toEqual(EXPECTED);
-    expect(mutations).toHaveLength(31);
+    expect(mutations).toHaveLength(32);
     expect(reads).toHaveLength(15);
   });
 });

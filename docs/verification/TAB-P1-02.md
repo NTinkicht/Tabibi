@@ -6,7 +6,7 @@ Serves issue #1209. Evidence for the owner; it does not change any `PRODUCT.md` 
 
 - Implementation: `src/modules/queue/join.ts`, `src/app/api/patient/queue-joins/**`, clinic policy columns `virtual_queue_join_enabled` and `virtual_queue_join_capacity`.
 - Baseline: `main` at `8b9982db`.
-- Authenticated patient path. Guest-capability join slice 1 (#1221) adds only the server-side signed single-use ticket join (`src/modules/queue/guest-join.ts`); ticket issuance, the HTTP route and UI are not built.
+- Authenticated patient path. Guest-capability join slice 1 (#1221) adds the server-side signed single-use ticket join (`src/modules/queue/guest-join.ts`). Slice 2 (#1223) adds staff ticket issuance (`src/modules/queue/guest-join-ticket-issuance.ts`, `POST /api/clinics/{clinicId}/sessions/{sessionId}/guest-join-tickets`, receptionist or clinic_admin, planned or open session, 15 minute TTL, audited without the ticket) and the public join route `POST /api/public/queue-joins`. The QR/UI is not built.
 
 ## Added here
 
@@ -26,12 +26,12 @@ All files are under `tests/integration/`.
 | Dependent joins | COVERED | `patient-queue-join-dependent-route.test.ts` (TAB-P1-03 record) |
 | Race with staff check-in, close, cancellation | COVERED | `queue-join-staff-races.test.ts` |
 | Anonymous public-label privacy | COVERED | `queue-join-public-label-privacy.test.ts` |
-| Guest token abuse | PARTIAL | wrong-credential and staff tokens refused on every patient join route (added here). Guest slice 1 (#1221): forged, tampered, expired, wrong-clinic, wrong-session, bearer-key-signed and reused tickets refused with zero writes, concurrent first use admits one entry, close race serialised (`tests/unit/guest-queue-join-ticket.test.ts`, `tests/integration/guest-queue-join.test.ts`). No guest join route or ticket issuance exists yet, so route-level abuse remains untested |
+| Guest token abuse | PARTIAL | wrong-credential and staff tokens refused on every patient join route (added here). Guest slice 1 (#1221): forged, tampered, expired, wrong-clinic, wrong-session, bearer-key-signed and reused tickets refused with zero writes, concurrent first use admits one entry, close race serialised (`tests/unit/guest-queue-join-ticket.test.ts`, `tests/integration/guest-queue-join.test.ts`). Slice 2 route level (`tests/integration/guest-queue-join-routes.test.ts`): doctor role, other-clinic admin, cross-clinic and closed sessions refused issuance with zero audit rows; forged, tampered, expired, wrong-session and reused tickets all get one identical 404 body with zero writes; policy_disabled and capacity_reached map to 409 `join_refused`; per-verified-ticket rate limit (11th call 429) leaves other tickets joining; response keys asserted exactly. Each refusal has a positive control. Browser/UI still absent |
 | Browser-level policy flow | NOT RUN | no browser spec for virtual join is in `tests/e2e/` as of the baseline; API and real-database tests only |
 
 ## Not run or still open
 
-- Guest-capability join path: needs its own implementation slice and tests before the row can be fully verified.
+- Guest-capability join path: QR display and UI are not built; unverified against a browser.
 - Browser spec for the join UI, if the UI ships, is not covered here.
 - Independent non-author review of an exact head is required before this row can be called VERIFIED; this record is not that verdict.
 
