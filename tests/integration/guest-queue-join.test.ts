@@ -126,9 +126,15 @@ describe('guest queue join with a signed ticket', () => {
       account_user_id: null,
       appts: 0,
     });
+    // Slice 3: only the ticket's first use carries a status exchange.
+    expect(first.statusExchange?.exchangeId).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const replay = await service.join(request);
-    expect(replay).toEqual(first);
+    expect(replay).toEqual({ entry: first.entry });
     expect(await counts()).toEqual({ e: '1', u: '1', p: '1' });
+    const exchanges = await pool.query(
+      'SELECT queue_entry_id FROM guest_exchange_ids',
+    );
+    expect(exchanges.rows).toEqual([{ queue_entry_id: first.entry.id }]);
   });
 
   it('refuses reuse of a ticket with a different operation id', async () => {

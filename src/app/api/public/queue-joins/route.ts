@@ -70,6 +70,16 @@ export async function POST(request: Request): Promise<Response> {
             state: result.entry.state,
             publicDisplayLabel: result.entry.publicDisplayLabel,
           },
+          // Relative path: never built from a client-controlled Host header.
+          ...(result.statusExchange
+            ? {
+                statusLink: {
+                  path: `/api/guest/exchange/${result.statusExchange.exchangeId}`,
+                  expiresAt: result.statusExchange.expiresAt.toISOString(),
+                  singleUse: true,
+                },
+              }
+            : {}),
         },
       };
     } catch (error) {
