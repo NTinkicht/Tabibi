@@ -138,6 +138,50 @@ export function verifierMatches(
 }
 
 /** PostgreSQL-backed guest credential primitive. Raw secrets never cross a query boundary. */
+/**
+ * TAB-P1-02 slice 3: system issuance of one status exchange for the entry a
+ * guest just created with a signed single-use join ticket. Called only by
+ * `GuestQueueJoinService` inside the transaction that records the ticket's
+ * first use, so a ticket yields at most one exchange. There is no staff
+ * actor; the audit event never carries the exchange ID.
+ */
+export async function issueGuestJoinExchangeInTransaction(
+  client: PoolClient,
+  target: GuestTarget,
+  now = new Date(),
+): Promise<{ exchangeId: string; expiresAt: Date }> {
+  const exchangeId = secret();
+  const expiresAt = new Date(now.getTime() + EXCHANGE_TTL_MS);
+  await client.query(
+    `INSERT INTO guest_exchange_ids
+       (id,clinic_id,session_id,queue_entry_id,issued_by_user_id,
+        exchange_verifier,contact_kind,created_at,expires_at)
+     VALUES($1,$2,$3,$4,NULL,$5,'guest_join',$6,$7)`,
+    [
+      randomUUID(),
+      target.clinicId,
+      target.sessionId,
+      target.queueEntryId,
+      verifier(exchangeId),
+      now,
+      expiresAt,
+    ],
+  );
+  await appendAuditEvent(client, {
+    clinicId: target.clinicId,
+    actorUserId: null,
+    entityType: 'queue_entry',
+    entityId: target.queueEntryId,
+    action: 'guest_exchange_issued',
+    metadata: {
+      sessionId: target.sessionId,
+      contactKind: 'guest_join',
+      expiresAt: expiresAt.toISOString(),
+    },
+  });
+  return { exchangeId, expiresAt };
+}
+
 export class GuestAccessService {
   constructor(
     private readonly pool: Pool,

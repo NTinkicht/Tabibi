@@ -21,6 +21,7 @@ vi.mock('@/platform/http/staff-auth', async (original) => ({
 }));
 import { POST as issueRoute } from '@/app/api/clinics/[clinicId]/sessions/[sessionId]/guest-join-tickets/route';
 import { POST as joinRoute } from '@/app/api/public/queue-joins/route';
+import { GET as exchangeRoute } from '@/app/api/guest/exchange/[exchangeId]/route';
 import { signGuestQueueJoinTicket } from '@/modules/queue/guest-join-ticket';
 
 // TAB-P1-02 guest-capability join slice 2: staff ticket issuance route and
@@ -118,10 +119,11 @@ async function mintTicket(clinicId: string, sessionId: string) {
 }
 
 async function counts() {
-  const r = await pool.query<{ e: string; u: string; p: string }>(
+  const r = await pool.query<{ e: string; u: string; p: string; x: string }>(
     `SELECT (SELECT count(*) FROM queue_entries) AS e,
             (SELECT count(*) FROM guest_queue_join_ticket_uses) AS u,
-            (SELECT count(*) FROM patient_operational_records) AS p`,
+            (SELECT count(*) FROM patient_operational_records) AS p,
+            (SELECT count(*) FROM guest_exchange_ids) AS x`,
   );
   return r.rows[0];
 }
@@ -213,7 +215,19 @@ describe('public guest join route', () => {
     expect(first.headers.get('referrer-policy')).toBe('no-referrer');
     const text = await first.text();
     const body = JSON.parse(text);
-    expect(Object.keys(body)).toEqual(['queueEntry']);
+    expect(Object.keys(body)).toEqual(['queueEntry', 'statusLink']);
+    expect(Object.keys(body.statusLink).sort()).toEqual([
+      'expiresAt',
+      'path',
+      'singleUse',
+    ]);
+    expect(body.statusLink.singleUse).toBe(true);
+    expect(body.statusLink.path).toMatch(
+      /^\/api\/guest\/exchange\/[A-Za-z0-9_-]{20,}$/,
+    );
+    const ttl = Date.parse(body.statusLink.expiresAt) - Date.now();
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(10 * 60 * 1_000);
     expect(Object.keys(body.queueEntry).sort()).toEqual([
       'id',
       'publicDisplayLabel',
@@ -227,8 +241,50 @@ describe('public guest join route', () => {
     expect(text).not.toContain('Karim');
     const replay = await join(joinBody(ticket, s.session), key);
     expect(replay.status).toBe(201);
-    expect((await replay.json()).queueEntry.id).toBe(body.queueEntry.id);
-    expect(await counts()).toEqual({ e: '1', u: '1', p: '1' });
+    const replayBody = await replay.json();
+    expect(replayBody.queueEntry.id).toBe(body.queueEntry.id);
+    // Slice 3: a retry never mints a second status exchange.
+    expect(Object.keys(replayBody)).toEqual(['queueEntry']);
+    expect(await counts()).toEqual({ e: '1', u: '1', p: '1', x: '1' });
+    const exchange = await pool.query<{
+      queue_entry_id: string;
+      issued_by_user_id: string | null;
+      contact_kind: string;
+    }>(
+      'SELECT queue_entry_id, issued_by_user_id, contact_kind FROM guest_exchange_ids',
+    );
+    expect(exchange.rows).toEqual([
+      {
+        queue_entry_id: body.queueEntry.id,
+        issued_by_user_id: null,
+        contact_kind: 'guest_join',
+      },
+    ]);
+    const exchangeId = body.statusLink.path.split('/').pop() as string;
+    const audit = await pool.query<{ text: string }>(
+      `SELECT metadata::text AS text FROM audit_events
+        WHERE action = 'guest_exchange_issued' AND entity_id = $1`,
+      [body.queueEntry.id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].text).toContain('guest_join');
+    expect(audit.rows[0].text).not.toContain(exchangeId);
+    expect(audit.rows[0].text).not.toContain('Karim');
+
+    // The link yields a status credential for exactly this entry, once.
+    const consume = () =>
+      exchangeRoute(new Request(`${ORIGIN}${body.statusLink.path}`), {
+        params: Promise.resolve({ exchangeId }),
+      });
+    const followed = await consume();
+    expect(followed.status).toBe(303);
+    expect(followed.headers.get('location')).toBe('/guest/status');
+    expect(followed.headers.get('set-cookie')).toMatch(/^__Host-tabibi_guest=/);
+    const credentials = await pool.query<{ queue_entry_id: string }>(
+      `SELECT queue_entry_id FROM guest_credentials WHERE revoked_at IS NULL`,
+    );
+    expect(credentials.rows).toEqual([{ queue_entry_id: body.queueEntry.id }]);
+    expect((await consume()).status).toBe(400);
   });
 
   it('answers every rejected ticket identically with zero writes, and a valid ticket still joins', async () => {
@@ -306,7 +362,7 @@ describe('public guest join route', () => {
     ).toBe(400);
     expect((await join(joinBody(ticket, s.session), null)).status).toBe(400);
     expect((await join('not an object')).status).toBe(400);
-    expect(await counts()).toEqual({ e: '0', u: '0', p: '0' });
+    expect(await counts()).toEqual({ e: '0', u: '0', p: '0', x: '0' });
     expect((await join(joinBody(ticket, s.session))).status).toBe(201);
   });
 

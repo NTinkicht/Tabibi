@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { appendAuditEvent } from '@/modules/audit';
+import { issueGuestJoinExchangeInTransaction } from '@/modules/guest-access';
 import { activeDoctorAssociationSql } from '@/modules/clinic/active-doctor';
 import {
   QUEUE_JOIN_ACTIVE_STATES,
@@ -39,6 +40,11 @@ export interface GuestQueueJoinResult {
     state: 'waiting';
     publicDisplayLabel: string;
   };
+  /**
+   * Single-use status exchange, present only on the ticket's first use.
+   * Idempotent retries return the same entry without minting another one.
+   */
+  statusExchange?: { exchangeId: string; expiresAt: Date };
 }
 
 export class GuestQueueJoinService {
@@ -177,7 +183,19 @@ export class GuestQueueJoinService {
           entryId,
         ],
       );
-      return load(client, claims.clinicId, entryId);
+      const statusExchange = await issueGuestJoinExchangeInTransaction(
+        client,
+        {
+          clinicId: claims.clinicId,
+          sessionId: claims.sessionId,
+          queueEntryId: entryId,
+        },
+        input.now,
+      );
+      return {
+        ...(await load(client, claims.clinicId, entryId)),
+        statusExchange,
+      };
     });
   }
 }
